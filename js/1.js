@@ -27,11 +27,11 @@ const TYPES = ['Nomen', 'Verb', 'Adjektiv', 'Adverb', 'Ausdruck', 'Sonstiges'];
 const COLORS = ['#2340c8', '#e8513d', '#0f9b73', '#d99a00', '#7a4fe0', '#0b8fb0', '#d43f8d', '#5c7a14'];
 const IV = [0, 1, 2, 4, 7, 15, 30, 60, 120]; // Tage pro Fach
 const KNOWN_BOX = 5;
-const DEFAULTS = { dailyGoal: 30, newPerDay: 15, sessionSize: 20, accents: 'locker', direction: 'de2es', mode: 'write', rate: 0.9, autoSpeak: true, skin: 'azulejo' };
+const DEFAULTS = { dailyGoal: 30, newPerDay: 15, sessionSize: 20, accents: 'locker', direction: 'de2es', mode: 'write', rate: 0.9, autoSpeak: true, skin: 'azulejo', theme: 'auto' };
 const LS_BONUS = 'vocablo.k';
 
 function freshState() {
-  return { v: 1, device: uid(), tombs: {}, meta: { updated: 0, settings: { ...DEFAULTS }, stats: { days: {}, xp: 0, bestMatch: 0 }, order: [] }, decks: {} };
+  return { v: 1, device: uid(), owner: '', tombs: {}, meta: { updated: 0, lastBackup: 0, settings: { ...DEFAULTS }, stats: { days: {}, xp: 0, bestMatch: 0 }, order: [] }, decks: {} };
 }
 function sanitizeCard(c) {
   c = c && typeof c === 'object' ? c : {};
@@ -54,15 +54,36 @@ function sanitizeDeck(d) {
     words: Array.isArray(d.words) ? d.words.map(sanitizeWord).filter(w => w.es || w.de) : []
   };
 }
+// Einstellungen und Statistik aus Backups/Sync nur als geprüfte Werte übernehmen (keine fremden Inhalte ins HTML)
+function sanitizeSettings(x) {
+  x = x && typeof x === 'object' ? x : {};
+  const pick = (v, list, d) => list.includes(v) ? v : d;
+  return {
+    dailyGoal: clamp(int(x.dailyGoal) || DEFAULTS.dailyGoal, 5, 500), newPerDay: clamp(Number.isFinite(+x.newPerDay) ? int(x.newPerDay) : DEFAULTS.newPerDay, 0, 200),
+    sessionSize: clamp(int(x.sessionSize) || DEFAULTS.sessionSize, 5, 200), accents: pick(x.accents, ['locker', 'streng'], 'locker'),
+    direction: pick(x.direction, ['de2es', 'es2de', 'mix'], 'de2es'), mode: pick(x.mode, ['write', 'flash', 'mc', 'listen', 'match'], 'write'),
+    rate: clamp(num(x.rate) || 0.9, 0.7, 1.4), autoSpeak: x.autoSpeak !== false,
+    skin: /^[a-z0-9-]{1,20}$/.test(String(x.skin || '')) ? String(x.skin) : 'azulejo', theme: pick(x.theme, ['auto', 'light', 'dark'], 'auto')
+  };
+}
+function sanitizeDays(days) {
+  const out = {};
+  if (days && typeof days === 'object') for (const [k, v] of Object.entries(days)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !v || typeof v !== 'object') continue;
+    out[k] = { answers: Math.max(0, int(v.answers)), correct: Math.max(0, int(v.correct)), xp: Math.max(0, int(v.xp)), newLearned: Math.max(0, int(v.newLearned)) };
+  }
+  return out;
+}
 function migrate(s) {
   const f = freshState();
   if (!s || typeof s !== 'object') return f;
-  const out = { v: 1, device: str(s.device, 40) || f.device, tombs: s.tombs && typeof s.tombs === 'object' ? s.tombs : {}, meta: { ...f.meta }, decks: {} };
+  const out = { v: 1, device: str(s.device, 40) || f.device, owner: str(s.owner, 128), tombs: s.tombs && typeof s.tombs === 'object' ? s.tombs : {}, meta: { ...f.meta }, decks: {} };
   const m = s.meta && typeof s.meta === 'object' ? s.meta : {};
   out.meta.updated = num(m.updated);
-  out.meta.settings = { ...DEFAULTS, ...(m.settings && typeof m.settings === 'object' ? m.settings : {}) };
+  out.meta.settings = sanitizeSettings(m.settings);
+  out.meta.lastBackup = num(m.lastBackup);
   const st = m.stats && typeof m.stats === 'object' ? m.stats : {};
-  out.meta.stats = { days: st.days && typeof st.days === 'object' ? st.days : {}, xp: Math.max(0, int(st.xp)), bestMatch: num(st.bestMatch) };
+  out.meta.stats = { days: sanitizeDays(st.days), xp: Math.max(0, int(st.xp)), bestMatch: Math.max(0, num(st.bestMatch)) };
   if (s.decks && typeof s.decks === 'object') for (const d of Object.values(s.decks)) { const sd = sanitizeDeck(d); out.decks[sd.id] = sd; }
   const order = Array.isArray(m.order) ? m.order.filter(id => out.decks[id]) : [];
   for (const id of Object.keys(out.decks)) if (!order.includes(id)) order.push(id);
@@ -86,7 +107,7 @@ function saveLocal() {
   }
 }
 const saveLocalSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveLocal, 250); };
-function touchDeck(id) { const d = S.decks[id]; if (!d) return; d.updated = Date.now(); d.synced = false; Cloud.mark('deck-' + id); saveLocalSoon(); }
+function touchDeck(id) { const d = S.decks[id]; if (!d) return; d.updated = Date.now(); d.synced = false; Cloud.mark('deck-' + id); saveLocalSoon(); requestPersist(); }
 function touchMeta() { S.meta.updated = Date.now(); Cloud.mark('meta'); saveLocalSoon(); }
 
 /* ================= Domain helpers ================= */
@@ -188,12 +209,28 @@ const Cloud = {
     if (!db || !user) { this.set('local'); return; }
     let id = null; try { id = await user.id(); } catch { }
     if (!id) { this.set('local'); return; }
-    try { this.col = db.collection('data/users/' + id); } catch { this.set('local'); return; }
-    const t = setTimeout(() => { if (!this.firstSync) this.set('offline'); }, 10000);
-    this.unsub = this.col.onSnapshot(
-      snap => { if (!snap.metadata.fromCache) clearTimeout(t); try { this.onSnap(snap); } catch (e) { console.error(e); } },
-      err => { clearTimeout(t); this.col = null; this.set(err && err.code === 'revoked' ? 'local' : 'error'); }
+    let col; try { col = db.collection('data/users/' + id); } catch { this.set('local'); return; }
+    this.attach(col, (next, err) => col.onSnapshot(next, err));
+  },
+  // Verbindet den Sync mit einer Dokument-Sammlung (Claude-Artifact-Speicher oder Firebase-Konto)
+  attach(col, subscribe) {
+    this.detach();
+    this.col = col; this.firstSync = false; this.set('connecting');
+    const t = setTimeout(() => { if (!this.firstSync && this.col === col) this.set('offline'); }, 10000);
+    this.unsub = subscribe(
+      snap => { if (this.col !== col) return; if (!snap.metadata.fromCache) clearTimeout(t); try { this.onSnap(snap); } catch (e) { console.error(e); } },
+      err => {
+        clearTimeout(t); if (this.col !== col) return;
+        this.col = null; this.set(err && err.code === 'revoked' ? 'local' : 'error');
+        if (err && err.code === 'permission-denied') toast('Der Sync wurde abgelehnt. Bitte melde dich neu an.', 'warn');
+      }
     );
+  },
+  detach() {
+    try { if (this.unsub) this.unsub(); } catch { }
+    this.unsub = null; this.col = null; this.firstSync = false; this.flushing = false;
+    clearTimeout(this.timer); this.dirty.clear(); this.removed.clear();
+    this.set('local');
   },
   mark(key) { this.dirty.add(key); this.removed.delete(key); this.schedule(); },
   markRemoved(key) { this.dirty.delete(key); this.removed.add(key); S.tombs[key] = Date.now(); this.schedule(); },
@@ -207,6 +244,7 @@ const Cloud = {
   async flush() {
     if (!this.col || this.flushing || !this.firstSync) return;
     if (!this.dirty.size && !this.removed.size) return;
+    if (navigator.onLine === false) { this.set('offline'); this.schedule(8000); return; }
     this.flushing = true; this.set('syncing');
     let failed = false;
     try {
@@ -336,7 +374,7 @@ const Speech = {
 try { if (Speech.web()) { Speech.pickVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', () => Speech.pickVoice()); } } catch { }
 
 function initCaps() {
-  if (!hasClaude()) { AI.fn = null; Cloud.set('local'); return; }
+  if (!hasClaude()) { AI.fn = null; Cloud.set('local'); Account.init(); return; }
   window.claude.use('sample').then(async s => { AI.fn = s || null; if (s) AI.limits = await s.limits().catch(() => null); refresh(['import', 'woerter']); }).catch(() => { AI.fn = null; refresh(['import']); });
   window.claude.use('tts').then(t => { Speech.cap = t || null; }).catch(() => { });
   window.claude.use('downloads').then(d => { Caps.downloads = d || null; }).catch(() => { });
