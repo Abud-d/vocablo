@@ -194,10 +194,34 @@ async function prepImage(blob) {
   const long = Math.max(bmp.width, bmp.height);
   const scale = long > 2400 ? 2400 / long : long < 1400 ? 1400 / long : 1;
   const c = document.createElement('canvas'); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   try { g.filter = 'grayscale(1) contrast(1.35)'; } catch { }
   g.drawImage(bmp, 0, 0, c.width, c.height);
+  // Screenshots im Dunkelmodus (z. B. aus Vokabel-Apps): helle Schrift auf dunklem Grund umdrehen – das liest die Texterkennung viel besser
+  try {
+    const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+    let sum = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4 * 97) { sum += d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114; n++; }
+    if (n && sum / n < 110) {
+      for (let i = 0; i < d.length; i += 4) { const y = 255 - (d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114); d[i] = d[i + 1] = d[i + 2] = y; }
+      g.putImageData(id, 0, 0);
+    }
+  } catch { }
   return c;
+}
+// Apps wie cabuu zeigen Wort und Übersetzung oft untereinander statt nebeneinander:
+// eng zusammenstehende, gleich eingerückte Einzelzeilen werden zu Paaren (zum Prüfen markiert)
+function pairStacked(rows) {
+  const singles = rows.filter(r => !r.de && r._b);
+  if (singles.length < 4 || singles.length < rows.length * 0.5) return rows;
+  const gaps = singles.slice(1).map((r, i) => r._b.y0 - singles[i]._b.y1);
+  const cut = (Math.min(...gaps) + Math.max(...gaps)) / 2;
+  const drop = new Set();
+  for (let i = 0; i + 1 < singles.length; i++) {
+    const a = singles[i], b = singles[i + 1], h = Math.max(8, a._b.y1 - a._b.y0);
+    if (gaps[i] <= cut && gaps[i] < h * 2.5 && Math.abs(a._b.x0 - b._b.x0) < h * 3) { a.de = b.es; a.include = true; a.low = true; drop.add(b); i++; }
+  }
+  return rows.filter(r => !drop.has(r));
 }
 const OCR_STATUS = {
   'loading tesseract core': 'Texterkennung wird geladen', 'initializing tesseract': 'Texterkennung startet', 'initialized tesseract': 'Texterkennung startet',
@@ -228,9 +252,10 @@ function ocrRows(data) {
     else { const p = splitLine(text); if (p) { es = cleanOcr(p[0]); de = cleanOcr(p[1]); } }
     const low = (l.confidence || 0) < 70;
     if (es && de) rows.push({ es, de, type: '', example: ex, exampleDe: '', note: '', guessed: false, include: true, low });
-    else rows.push({ es: text, de: '', type: '', example: '', exampleDe: '', note: '', guessed: false, include: false, low: true });
+    else rows.push({ es: text, de: '', type: '', example: '', exampleDe: '', note: '', guessed: false, include: false, low: true, _b: l.bbox });
   }
-  return { rows: orientRows(rows), lesson };
+  const out = pairStacked(rows); out.forEach(r => delete r._b);
+  return { rows: orientRows(out), lesson };
 }
 async function runOcr() {
   if (imp.busy || !imp.photos.length) return;
