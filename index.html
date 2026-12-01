@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612011912">
+<link rel="stylesheet" href="styles.css?v=202612012005">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -55,6 +55,7 @@
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M12 3v12M7 8l5-5 5 5"/></symbol>
   <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.9-.7-1.4-.7-2.2 0-.9.7-1.5 1.6-1.5H17a4 4 0 0 0 4-4c0-4.8-4-8.7-9-8.7z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
 </svg>
 
@@ -69,6 +70,7 @@
       <a href="#optionen" data-nav="optionen"><svg class="i"><use href="#i-sliders"/></svg>Optionen</a>
     </nav>
     <div class="sync" id="sync" data-s="local" title=""><span class="dot"></span><span class="label">Lokal</span></div>
+    <button class="acct" id="acct" type="button" data-act="account" hidden></button>
   </div>
 </header>
 <main><div id="view" class="view"></div></main>
@@ -81,14 +83,15 @@
 </nav>
 <div id="toasts" aria-live="polite"></div>
 <noscript><p style="padding:20px">Vocablo braucht JavaScript.</p></noscript>
-<script src="js/1.js?v=202612011912"></script>
-<script src="js/2.js?v=202612011912"></script>
-<script src="js/3.js?v=202612011912"></script>
-<script src="js/4.js?v=202612011912"></script>
-<script src="js/5.js?v=202612011912"></script>
-<script src="js/6.js?v=202612011912"></script>
-<script src="js/7.js?v=202612011912"></script>
-<script src="js/8.js?v=202612011912"></script>
+<script src="js/1.js?v=202612012005"></script>
+<script src="js/2.js?v=202612012005"></script>
+<script src="js/3.js?v=202612012005"></script>
+<script src="js/4.js?v=202612012005"></script>
+<script src="js/5.js?v=202612012005"></script>
+<script src="js/6.js?v=202612012005"></script>
+<script src="js/7.js?v=202612012005"></script>
+<script src="js/8.js?v=202612012005"></script>
+<script src="js/9.js?v=202612012005"></script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>
