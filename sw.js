@@ -1,6 +1,6 @@
 // Offline-Unterstützung: eigene Dateien zuerst aus dem Netz (damit Updates sofort ankommen), sonst aus dem Cache.
-const V = 'vocablo-202612012005';
-const CORE = ["./","./index.html","./styles.css?v=202612012005","./manifest.webmanifest","./icons/icon-192.png","./icons/icon-512.png","./icons/apple-touch-icon.png","./js/1.js?v=202612012005","./js/2.js?v=202612012005","./js/3.js?v=202612012005","./js/4.js?v=202612012005","./js/5.js?v=202612012005","./js/6.js?v=202612012005","./js/7.js?v=202612012005","./js/8.js?v=202612012005","./js/9.js?v=202612012005"];
+const V = 'vocablo-202612012058';
+const CORE = ["./","./index.html","./styles.css?v=202612012058","./manifest.webmanifest","./icons/icon-192.png","./icons/icon-512.png","./icons/apple-touch-icon.png","./js/1.js?v=202612012058","./js/2.js?v=202612012058","./js/3.js?v=202612012058","./js/4.js?v=202612012058","./js/5.js?v=202612012058","./js/6.js?v=202612012058","./js/7.js?v=202612012058","./js/8.js?v=202612012058","./js/9.js?v=202612012058"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('vocablo-') && k !== V && k !== 'vocablo-ext').map(k => caches.delete(k)))).then(() => self.clients.claim()));
