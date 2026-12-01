@@ -1,4 +1,138 @@
 'use strict';
+/* ================= Start view ================= */
+function greeting() { const h = new Date().getHours(); return h < 12 ? '¡Buenos días!' : h < 19 ? '¡Buenas tardes!' : '¡Buenas noches!'; }
+function counts(deckIds) {
+  const st = S.meta.settings, now = Date.now(), ds = dirsFor(st.direction);
+  let due = 0, newCards = 0; const lv = { new: 0, learning: 0, known: 0 };
+  for (const [w] of allWords(deckIds)) {
+    lv[wordLevel(w)]++;
+    for (const d of ds) { const c = w.srs[d]; if (isDue(c, now)) due++; else if (!c.seen) newCards++; }
+  }
+  return { due, newCards, lv, total: lv.new + lv.learning + lv.known };
+}
+function renderStart() {
+  const v = $('#view');
+  const total = allWords().length;
+  if (!total) { v.innerHTML = emptyStartHTML(); return; }
+  const st = S.meta.settings, c = counts(), day = getDay(todayKey());
+  const newLeft = Math.min(c.newCards, Math.max(0, st.newPerDay - day.newLearned));
+  const goal = Math.max(1, st.dailyGoal), p = clamp(day.answers / goal, 0, 1), circ = 2 * Math.PI * 52;
+  const acc = day.answers ? Math.round(day.correct / day.answers * 100) : 0;
+  const lvlNo = Math.floor(S.meta.stats.xp / 500) + 1;
+  const todo = c.due + newLeft;
+  const title = todo ? `${plural(todo, 'Karte wartet', 'Karten warten')} auf dich` : (day.answers >= goal ? 'Tagesziel geschafft. ¡Fantástico!' : 'Alles wiederholt – stark!');
+  const lead = todo ? `${c.due} zum Wiederholen · ${newLeft} neue Wörter für heute` : 'Du kannst trotzdem vorauslernen, ein Crash-Training machen oder neue Vokabeln importieren.';
+  let html = `
+  <section class="hero tile">
+    <div>
+      <p class="eyebrow">${greeting()}</p>
+      <h1>${esc(title)}</h1>
+      <p class="lead">${esc(lead)}</p>
+      <div class="row">
+        <button class="btn primary big" data-act="quickstart">${icon('play')}${todo ? 'Jetzt lernen' : 'Vorauslernen'}</button>
+        <a class="btn on-hero" href="#import">${icon('camera')}Foto importieren</a>
+      </div>
+    </div>
+    <div class="ring-wrap" role="img" aria-label="Tagesziel: ${day.answers} von ${goal} Karten">
+      <svg class="ring" viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" cx="60" cy="60" r="52" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - p)).toFixed(1)}"/></svg>
+      <div class="ring-label"><b class="num">${day.answers}</b><span>von ${goal} heute</span></div>
+    </div>
+  </section>
+  ${backupReminderHTML()}
+  <div class="stats">
+    <div class="stat" style="--c:var(--coral)"><div class="ico">${icon('flame')}</div><div><b class="num">${streak()}</b><span>Tage Serie</span></div></div>
+    <div class="stat" style="--c:var(--mint)"><div class="ico">${icon('target')}</div><div><b class="num">${acc}%</b><span>richtig heute</span></div></div>
+    <div class="stat" style="--c:var(--cobalt)"><div class="ico">${icon('book')}</div><div><b class="num">${c.lv.known}<small class="muted" style="font-size:1rem"> / ${c.total}</small></b><span>Wörter sitzen</span></div></div>
+    <div class="stat" style="--c:var(--violet)"><div class="ico">${icon('trophy')}</div><div><b class="num">Lv ${lvlNo}</b><span>${S.meta.stats.xp} XP gesamt</span></div></div>
+  </div>
+  <section>
+    <div class="section-head"><div><h2>Deine Lektionen</h2><p class="muted small">Tippe auf „Crash-Training“, wenn ein Test ansteht.</p></div><span class="spacer"></span><button class="btn ghost sm" data-act="new-deck">${icon('plus')}Lektion</button></div>
+    <div class="decks">${decks().map(deckCardHTML).join('')}</div>
+  </section>
+  <div class="two">
+    <section class="panel"><div class="section-head" style="margin-bottom:10px"><h2>Deine letzten 12 Wochen</h2></div>${heatmapHTML()}<p class="muted small" style="margin-top:10px">Jedes Kästchen ist ein Tag. Je kräftiger, desto mehr hast du geübt.</p></section>
+    <section class="panel">${problemHTML()}</section>
+  </div>`;
+  v.innerHTML = html;
+}
+function deckCardHTML(d) {
+  const c = counts([d.id]); const t = Math.max(1, c.total);
+  const initials = (d.name.replace(/^beispiel\s*·\s*/i, '').match(/\d+/) || [d.name.replace(/[^\p{L}\d]/gu, '').slice(0, 2)])[0] || '·';
+  return `<article class="deck" style="--c:${d.color}">
+    <div class="deck-top"><div class="mono" aria-hidden="true">${esc(String(initials).slice(0, 3).toUpperCase())}</div>
+      <div style="min-width:0;flex:1"><div class="deck-name">${esc(d.name)}</div><div class="muted small">${plural(c.total, 'Wort', 'Wörter')} · ${c.due} fällig</div></div>
+      <button class="icon-btn" data-act="deck-share" data-id="${esc(d.id)}" aria-label="Lektion teilen" title="Mit Freunden teilen">${icon('share')}</button><button class="icon-btn" data-act="deck-menu" data-id="${esc(d.id)}" aria-label="Lektion bearbeiten" title="Bearbeiten">${icon('edit')}</button></div>
+    <div><div class="mbar" aria-hidden="true"><i class="k" style="width:${c.lv.known / t * 100}%"></i><i class="l" style="width:${c.lv.learning / t * 100}%"></i></div>
+    <div class="legend" style="margin-top:8px"><span><i style="background:var(--mint)"></i>${c.lv.known} sitzen</span><span><i style="background:var(--saffron)"></i>${c.lv.learning} lernend</span><span><i style="background:var(--surface-2)"></i>${c.lv.new} neu</span></div></div>
+    <div class="row"><button class="btn blue sm" data-act="learn-deck" data-id="${esc(d.id)}">${icon('play')}Lernen</button><button class="btn ghost sm" data-act="crash-deck" data-id="${esc(d.id)}">${icon('bolt')}Crash-Training</button></div>
+  </article>`;
+}
+function heatmapHTML() {
+  const end = new Date(); end.setHours(12, 0, 0, 0);
+  const start = new Date(end); start.setDate(start.getDate() - 83 - ((end.getDay() + 6) % 7)); // Montag ausrichten
+  const cells = []; const tk = todayKey();
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const k = dateKey(d), a = getDay(k).answers;
+    const l = a === 0 ? 0 : a < 10 ? 1 : a < 30 ? 2 : a < 60 ? 3 : 4;
+    cells.push(`<i data-l="${l}" class="${k === tk ? 'today' : ''}" title="${esc(d.toLocaleDateString('de-DE'))}: ${a} Karten"></i>`);
+  }
+  return `<div class="heat" role="img" aria-label="Lernaktivität der letzten 12 Wochen">${cells.join('')}</div>`;
+}
+function problemHTML() {
+  const ps = allWords().filter(([w]) => isProblem(w)).sort((a, b) => (b[0].srs.de2es.wrong + b[0].srs.es2de.wrong) - (a[0].srs.de2es.wrong + a[0].srs.es2de.wrong)).slice(0, 6);
+  if (!ps.length) return `<h2>Problemwörter</h2><p class="muted" style="margin-top:8px">Noch keine. Wörter, die du öfter falsch hast, landen hier, damit du sie gezielt üben kannst.</p>`;
+  return `<div class="section-head" style="margin-bottom:6px"><h2>Problemwörter</h2><span class="spacer"></span><button class="btn primary sm" data-act="learn-problem">${icon('target')}Gezielt üben</button></div>
+  <ul class="plist">${ps.map(([w]) => `<li><button class="icon-btn" data-act="say" data-text="${esc(w.es)}" aria-label="Vorlesen">${icon('speaker')}</button><div class="t"><b>${esc(w.es)}</b><span class="muted small">${esc(w.de)}</span></div><span class="badge-bad">${w.srs.de2es.wrong + w.srs.es2de.wrong}× falsch</span></li>`).join('')}</ul>`;
+}
+function emptyStartHTML() {
+  return `<section class="hero tile empty" style="grid-template-columns:1fr">
+    <div>
+      <p class="eyebrow">¡Bienvenido!</p>
+      <h1>Dein Spanisch-Vokabeltrainer</h1>
+      <p class="lead">Fotografiere die Vokabelliste aus deinem Buch, Vocablo liest sie ab – und Vocablo fragt dich so lange ab, bis jedes Wort sitzt.</p>
+      <div class="cards3">
+        <button class="choice" data-act="goto" data-to="import">${icon('camera')}<b>Foto importieren</b><span>Buchseite fotografieren oder hochladen</span></button>
+        <button class="choice" data-act="add-word">${icon('pen')}<b>Wörter eintippen</b><span>Einzeln oder als Liste einfügen</span></button>
+        <button class="choice" data-act="load-sample">${icon('spark')}<b>Beispiel ausprobieren</b><span>18 Wörter „En la ciudad“ zum Testen</span></button>
+      </div>
+    </div>
+  </section>
+  <div class="tips">
+    <div><b>Wiederholen, bis es sitzt</b>Falsche Wörter kommen in derselben Runde wieder – und später genau dann, wenn du sie sonst vergessen würdest.</div>
+    <div><b>Crash-Training vor dem Test</b>Eine ganze Lektion drillen, bis jedes Wort zweimal richtig war.</div>
+    <div><b>Überall dabei</b>${Cloud.status !== 'local' ? 'Deine Vokabeln werden in deinem Konto gesichert und zwischen deinen Geräten synchronisiert.' : Account.available() ? 'Mit einem kostenlosen Konto (oben rechts „Anmelden“) geht kein Fortschritt verloren – auf allen Geräten.' : 'Deine Daten werden in diesem Browser gespeichert. Backups gibt es unter Optionen.'}</div>
+  </div>`;
+}
+
+/* ================= Sample data ================= */
+const SAMPLE = [
+  ['la ciudad', 'die Stadt', 'Nomen', 'Vivo en una ciudad grande.', 'Ich wohne in einer großen Stadt.'],
+  ['la calle', 'die Straße', 'Nomen', 'La calle es muy larga.', 'Die Straße ist sehr lang.'],
+  ['el mercado', 'der Markt', 'Nomen', 'Compramos fruta en el mercado.', 'Wir kaufen Obst auf dem Markt.'],
+  ['la panadería', 'die Bäckerei', 'Nomen', '', ''],
+  ['la estación', 'der Bahnhof', 'Nomen', '¿Dónde está la estación?', 'Wo ist der Bahnhof?'],
+  ['el autobús', 'der Bus', 'Nomen', 'Tomo el autobús a las ocho.', 'Ich nehme den Bus um acht.'],
+  ['ir', 'gehen, fahren', 'Verb', 'Voy al cine.', 'Ich gehe ins Kino.', 'unregelmäßig: voy, vas, va, vamos, vais, van'],
+  ['hablar', 'sprechen', 'Verb', '¿Hablas español?', 'Sprichst du Spanisch?'],
+  ['comer', 'essen', 'Verb', '', ''],
+  ['grande', 'groß', 'Adjektiv', '', ''],
+  ['pequeño', 'klein', 'Adjektiv', '', ''],
+  ['barato', 'billig, günstig', 'Adjektiv', '', ''],
+  ['caro', 'teuer', 'Adjektiv', '', ''],
+  ['a la derecha', 'rechts', 'Ausdruck', '', ''],
+  ['a la izquierda', 'links', 'Ausdruck', '', ''],
+  ['todo recto', 'geradeaus', 'Ausdruck', 'Siga todo recto.', 'Gehen Sie geradeaus.'],
+  ['¿Dónde está…?', 'Wo ist …?', 'Ausdruck', '', ''],
+  ['cerca de', 'in der Nähe von', 'Ausdruck', 'El hotel está cerca de la playa.', 'Das Hotel ist in der Nähe des Strandes.']
+];
+function loadSample() {
+  const d = newDeck('Beispiel · Unidad 1: En la ciudad', COLORS[0]); d.sample = true;
+  d.words = SAMPLE.map(([es, de, type, example, exampleDe, note]) => sanitizeWord({ es, de, type, example, exampleDe, note: note || '' }));
+  touchDeck(d.id);
+  toast('Beispiel-Lektion geladen – leg los!', 'ok');
+  render();
+}
+
 /* ================= Learn setup ================= */
 const learnCfg = { decks: null, kind: 'normal' };
 const MODES = [
@@ -45,7 +179,8 @@ function mkItem(w, dir, need) { return { wid: w.id, dir, isNew: !w.srs[dir].seen
 function buildQueue(cfg) {
   const st = S.meta.settings, now = Date.now();
   const dirs = cfg.mode === 'listen' ? ['es2de'] : dirsFor(cfg.dir);
-  const words = cfg.wordIds ? cfg.wordIds.map(id => findWord(id)).filter(x => x[0]) : allWords(cfg.deckIds);
+  // Wörter ohne Spanisch oder Deutsch können nicht abgefragt werden
+  const words = (cfg.wordIds ? cfg.wordIds.map(id => findWord(id)).filter(x => x[0]) : allWords(cfg.deckIds)).filter(([w]) => w.es && w.de);
   const size = clamp(int(st.sessionSize) || 20, 5, 200);
   let items = [];
   if (cfg.kind === 'crash' || cfg.kind === 'list') {
@@ -76,204 +211,4 @@ function buildQueue(cfg) {
   const out = []; let i = 0, j = 0; const ratio = newTake.length ? Math.max(1, Math.round(dueTake.length / newTake.length)) : 1;
   while (i < dueTake.length || j < newTake.length) { for (let k = 0; k < ratio && i < dueTake.length; k++) out.push(dueTake[i++]); if (j < newTake.length) out.push(newTake[j++]); }
   return out;
-}
-
-/* ================= Session ================= */
-let sess = null;
-function startSession(cfg) {
-  const st = S.meta.settings;
-  const mode = cfg.mode || st.mode;
-  if (mode === 'match') return startMatch(cfg.deckIds || selDecks());
-  const queue = buildQueue({ dir: st.direction, mode, ...cfg });
-  if (!queue.length) { toast('Keine passenden Karten gefunden.'); return; }
-  sess = { mode, queue, total: queue.length, done: 0, right: 0, wrong: 0, xp: 0, phase: 'question', pending: null, mistakes: new Set(), started: Date.now(), cfg, answeredAt: 0 };
-  if (current !== 'lernen') go('lernen'); else render();
-}
-const cur = () => sess && sess.queue[0];
-function langOf(dir) { return dir === 'de2es' ? { q: 'DE', a: 'ES', qf: 'de', af: 'es' } : { q: 'ES', a: 'DE', qf: 'es', af: 'de' }; }
-function effMode(item) {
-  if (sess.mode === 'mc') { if (!item.opts) item.opts = mcOptions(item); return item.opts ? 'mc' : 'write'; }
-  if (sess.mode === 'listen' && !Speech.available()) return 'write';
-  return sess.mode;
-}
-function mcOptions(item) {
-  const [w] = findWord(item.wid); if (!w) return null;
-  const f = langOf(item.dir).af; const right = w[f]; const key = normAns(right);
-  const pool = shuffle(allWords().map(x => x[0]).filter(x => x.id !== w.id && x[f] && normAns(x[f]) !== key));
-  pool.sort((a, b) => (b.type === w.type) - (a.type === w.type));
-  const picks = []; const seen = new Set([key]);
-  for (const x of pool) { const k = normAns(x[f]); if (!seen.has(k)) { seen.add(k); picks.push(x[f]); } if (picks.length === 3) break; }
-  if (picks.length < 2) return null;
-  return shuffle([right, ...picks]);
-}
-function sessTopHTML() {
-  const pct = sess.total ? Math.round(sess.done / sess.total * 100) : 0;
-  return `<div class="sess-top"><button class="icon-btn" data-act="end-sess" aria-label="Runde beenden">${icon('x')}</button>
-    <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Fortschritt"><i style="width:${pct}%"></i></div>
-    <div class="score num"><span class="r">${icon('check')} ${sess.right}</span><span class="w">${icon('x')} ${sess.wrong}</span></div></div>`;
-}
-function renderSession() {
-  const v = $('#view');
-  if (sess.phase === 'end') return renderEnd();
-  if (sess.mode === 'match') return renderMatch();
-  let item = cur();
-  while (item && !findWord(item.wid)[0]) { sess.queue.shift(); sess.total = Math.max(sess.done, sess.total - 1); item = cur(); }
-  if (!item) return finish();
-  const [w, d] = findWord(item.wid);
-  const L = langOf(item.dir), mode = effMode(item);
-  const meta = `<span class="chip tag" style="--c:${d.color}"><span class="sw"></span>${esc(d.name)}</span>`;
-  let body = '';
-  if (item.isNew && !item.presented && mode !== 'flash') { sess.phase = 'present'; body = presentHTML(w, d); }
-  else if (mode === 'flash') body = flashHTML(w, item, L, meta);
-  else if (mode === 'mc') body = mcHTML(w, item, L, meta);
-  else body = writeHTML(w, item, L, meta, mode === 'listen');
-  v.innerHTML = `<div class="sess">${sessTopHTML()}${body}</div>`;
-  afterSessionRender(w, item, mode);
-}
-function presentHTML(w, d) {
-  return `<div class="qcard tile">
-    <span class="newflag">${icon('spark')}Neues Wort</span>
-    <div class="qword" lang="es">${esc(w.es)}</div>
-    <div class="qsub" style="font-size:1.25rem;font-weight:600">${esc(w.de)}</div>
-    ${w.example ? `<p class="qnote" lang="es"><i>${esc(w.example)}</i>${w.exampleDe ? `<br><span style="opacity:.8">${esc(w.exampleDe)}</span>` : ''}</p>` : ''}
-    ${w.note ? `<p class="qnote" style="opacity:.85">${esc(w.note)}</p>` : ''}
-    ${Speech.available() ? `<button class="btn on-hero sm say-big" data-act="say" data-text="${esc(w.es)}">${icon('speaker')}Anhören</button>` : ''}
-  </div>
-  <div class="row" style="justify-content:center"><button class="btn primary big" data-act="presented" id="btn-next">Gemerkt – frag mich ab ${icon('chev')}</button></div>`;
-}
-function writeHTML(w, item, L, meta, listen) {
-  const target = listen ? w.es : w[L.af];
-  const fb = sess.phase === 'feedback' ? sess.pending : null;
-  const cls = fb ? (fb.correct ? (fb.kind === 'correct' ? 'ok' : 'almost') : 'bad') : '';
-  const answerEs = listen || L.af === 'es';
-  const qcard = listen
-    ? `<div class="qcard plain"><span class="lang">HÖREN</span>${meta}<button class="listen-btn" data-act="say" data-text="${esc(w.es)}" aria-label="Wort anhören">${icon('speaker')}</button><div class="row" style="justify-content:center"><button class="btn ghost sm" data-act="say-slow" data-text="${esc(w.es)}">Langsam</button></div><p class="muted">Schreib, was du hörst – auf Spanisch.</p></div>`
-    : `<div class="qcard tile"><span class="lang">${L.q}</span>${meta}<div class="qword" lang="${L.qf}">${esc(w[L.qf])}</div>${w.type ? `<div class="qsub">${esc(w.type)}</div>` : ''}${L.qf === 'es' && Speech.available() ? `<button class="btn on-hero sm say-big" data-act="say" data-text="${esc(w.es)}">${icon('speaker')}</button>` : ''}</div>`;
-  return `${qcard}
-  <form class="ansform" id="answer-form" autocomplete="off">
-    <input class="input ${cls}" id="answer" name="answer" lang="${answerEs ? 'es' : 'de'}" placeholder="${answerEs ? 'Auf Spanisch …' : 'Auf Deutsch …'}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${fb ? 'readonly' : ''} enterkeyhint="${fb ? 'next' : 'done'}" value="${fb ? esc(fb.given) : ''}" aria-label="Deine Antwort">
-    ${fb ? '' : `<button class="btn blue" type="submit">Prüfen</button>`}
-  </form>
-  ${!fb && answerEs ? `<div class="keys" aria-label="Sonderzeichen">${['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'].map(ch => `<button type="button" data-act="ins" data-ch="${ch}" tabindex="-1">${ch}</button>`).join('')}<span class="spacer"></span><button type="button" class="btn ghost sm" data-act="dont-know" style="height:40px">Weiß ich nicht</button></div>` : ''}
-  ${!fb && !answerEs ? `<div class="row"><span class="spacer"></span><button type="button" class="btn ghost sm" data-act="dont-know">Weiß ich nicht</button></div>` : ''}
-  ${fb ? feedbackHTML(w, item, fb, target) : ''}`;
-}
-const FB_TEXT = {
-  correct: '¡Correcto!', accent: 'Fast! Achte auf die Akzente.', 'article-missing': 'Fast! Der Artikel gehört dazu.', 'article-accent': 'Fast! Artikel und Akzente fehlen.', dontknow: 'Kein Problem – merk es dir:',
-  'article-wrong': 'Falscher Artikel.', typo: 'Kleiner Tippfehler.', wrong: 'Leider falsch.', empty: 'Das kommt noch.', mc: 'Leider falsch.'
-};
-function feedbackHTML(w, item, fb, target) {
-  const tone = fb.correct ? (fb.kind === 'correct' ? 'ok' : 'almost') : 'bad';
-  const head = fb.overridden ? 'Als richtig gezählt.' : FB_TEXT[fb.kind] || (fb.correct ? '¡Correcto!' : 'Leider falsch.');
-  const strictNote = !fb.correct && !fb.overridden && ['accent', 'typo', 'article-missing', 'article-accent'].includes(fb.kind) ? ' (Strenger Modus: zählt als falsch)' : '';
-  return `<div class="fb ${tone}" role="status">
-    <div class="fb-head">${icon(fb.correct ? 'check' : 'x')}${esc(head + strictNote)}</div>
-    ${fb.kind !== 'correct' || item.dir === 'de2es' ? `<div class="sol"><span lang="es">${esc(w.es)}</span> <span class="muted" style="font-weight:500">= ${esc(w.de)}</span>
-      ${Speech.available() ? `<button class="icon-btn" data-act="say" data-text="${esc(w.es)}" aria-label="Vorlesen">${icon('speaker')}</button>` : ''}</div>` : ''}
-    ${w.example ? `<div class="ex" lang="es">${esc(w.example)}${w.exampleDe ? ` – ${esc(w.exampleDe)}` : ''}</div>` : ''}
-    ${w.note ? `<div class="small">${esc(w.note)}</div>` : ''}
-    <div id="mn-slot">${item.mnemonic ? `<div class="mn">${icon('spark')} ${esc(item.mnemonic)}</div>` : ''}</div>
-    <div class="row">
-      ${!fb.correct && fb.kind !== 'empty' && fb.kind !== 'dontknow' ? `<button class="btn ghost sm" data-act="override">${icon('check')}Ich hatte recht</button>` : ''}
-      ${!fb.correct && AI.fn && !item.mnemonic ? `<button class="btn ghost sm" data-act="mnemonic">${icon('spark')}Eselsbrücke</button>` : ''}
-      <button class="btn ghost sm" data-act="edit-word" data-id="${esc(w.id)}">${icon('edit')}Bearbeiten</button>
-      <span class="spacer"></span>
-      <button class="btn primary" data-act="next" id="btn-next">Weiter ${icon('chev')}</button>
-    </div></div>`;
-}
-function mcHTML(w, item, L, meta) {
-  const fb = sess.phase === 'feedback' ? sess.pending : null;
-  const right = w[L.af];
-  return `<div class="qcard tile"><span class="lang">${L.q}</span>${meta}<div class="qword" lang="${L.qf}">${esc(w[L.qf])}</div>${L.qf === 'es' && Speech.available() ? `<button class="btn on-hero sm say-big" data-act="say" data-text="${esc(w.es)}">${icon('speaker')}</button>` : ''}</div>
-  <div class="mc" role="group" aria-label="Antworten">${item.opts.map((o, i) => {
-    let cls = ''; if (fb) { if (o === right) cls = 'right'; else if (o === fb.given) cls = 'wrong'; }
-    return `<button data-act="mc" data-i="${i}" class="${cls}" ${fb ? 'disabled' : ''} lang="${L.af}"><kbd>${i + 1}</kbd><span>${esc(o)}</span></button>`;
-  }).join('')}</div>
-  ${fb ? feedbackHTML(w, item, fb, right) : ''}`;
-}
-function flashHTML(w, item, L, meta) {
-  const flipped = sess.phase === 'feedback';
-  return `<div class="flip ${flipped ? 'flipped' : ''}" data-act="flip" role="button" tabindex="0" aria-label="${flipped ? 'Karte' : 'Karte umdrehen'}">
-    <div class="flip-inner">
-      <div class="face"><div class="qcard tile" style="height:100%">${item.isNew ? `<span class="newflag" style="position:absolute;top:14px;left:16px">Neu</span>` : `<span class="lang">${L.q}</span>`}${meta}<div class="qword" lang="${L.qf}">${esc(w[L.qf])}</div><div class="qsub">Tippen oder Leertaste zum Umdrehen</div></div></div>
-      <div class="face back"><div class="qcard plain" style="height:100%"><span class="lang">${L.a}</span><div class="qsub muted" lang="${L.qf}">${esc(w[L.qf])} =</div><div class="qword" lang="${L.af}" style="color:var(--cobalt)">${esc(w[L.af])}</div>${w.example ? `<p class="qnote muted" lang="es"><i>${esc(w.example)}</i></p>` : ''}${w.note ? `<p class="qnote small">${esc(w.note)}</p>` : ''}</div></div>
-    </div></div>
-  ${flipped ? `<div class="grades" role="group" aria-label="Wie gut wusstest du es?">
-    <button class="g-again" data-act="grade" data-g="again">Nochmal<small>1 · wusste ich nicht</small></button>
-    <button class="g-hard" data-act="grade" data-g="hard">Schwer<small>2 · mit Mühe</small></button>
-    <button class="g-good" data-act="grade" data-g="good">Gut<small>3 · gewusst</small></button>
-    <button class="g-easy" data-act="grade" data-g="easy">Leicht<small>4 · sofort</small></button></div>`
-    : `<div class="row" style="justify-content:center"><button class="btn blue big" data-act="flip">Umdrehen</button>${Speech.available() ? `<button class="btn ghost" data-act="say" data-text="${esc(w.es)}">${icon('speaker')}Anhören</button>` : ''}</div>`}`;
-}
-function afterSessionRender(w, item, mode) {
-  if (sess.phase === 'present') { $('#btn-next')?.focus(); return; }
-  const a = $('#answer');
-  // Beim Schreiben bleibt der Fokus im Eingabefeld, damit die Handy-Tastatur offen bleibt (Enter = weiter)
-  if (a && (mode === 'write' || mode === 'listen')) { a.focus({ preventScroll: true }); try { a.setSelectionRange(a.value.length, a.value.length); } catch { } return; }
-  if (sess.phase === 'feedback') $('#btn-next')?.focus();
-}
-function answer(res) {
-  if (!sess || sess.phase === 'feedback') return;
-  sess.pending = res; sess.phase = 'feedback'; sess.answeredAt = performance.now();
-  renderSession();
-  const item = cur(); const [w] = findWord(item.wid);
-  if (w && S.meta.settings.autoSpeak && Speech.available() && sess.mode !== 'listen') Speech.say(w.es);
-  if (!res.correct) $('.qcard')?.classList.add('shake');
-}
-function submitWrite() {
-  const item = cur(); if (!item) return;
-  const [w] = findWord(item.wid); if (!w) return;
-  const inp = $('#answer'); const given = inp ? inp.value : '';
-  if (!given.trim()) { inp && inp.focus(); return; }
-  const target = sess.mode === 'listen' ? w.es : w[langOf(item.dir).af];
-  const r = checkAnswer(given, target, S.meta.settings.accents === 'streng');
-  answer({ ...r, given });
-}
-function commit() {
-  const item = cur(); const r = sess.pending; if (!item || !r) return;
-  const [w, d] = findWord(item.wid);
-  if (w && !item.graded) {
-    applySrs(w.srs[item.dir], r.correct ? (r.grade || (r.kind === 'correct' ? 'good' : 'hard')) : 'again');
-    item.graded = true; w.updated = Date.now(); touchDeck(d.id);
-  }
-  const day = ensureDay();
-  day.answers++; if (r.correct) day.correct++;
-  const xp = r.correct ? (item.isNew ? 15 : 10) : 2;
-  day.xp += xp; S.meta.stats.xp += xp; sess.xp += xp;
-  if (item.isNew && !item.countedNew) { day.newLearned++; item.countedNew = true; }
-  touchMeta();
-  if (r.correct) sess.right++; else { sess.wrong++; sess.mistakes.add(item.wid); }
-  if (r.correct) item.need--; else item.need = Math.max(item.need, 2);
-  sess.queue.shift();
-  item.opts = null; item.mnemonic = item.mnemonic || null;
-  if (item.need <= 0) sess.done++;
-  else { const pos = Math.min(sess.queue.length, 2 + Math.floor(Math.random() * 3)); sess.queue.splice(pos, 0, item); }
-  sess.pending = null; sess.phase = 'question';
-}
-function next() {
-  if (!sess || sess.phase !== 'feedback') return;
-  if (performance.now() - sess.answeredAt < 280) return;
-  commit();
-  if (!sess.queue.length) return finish();
-  renderSession();
-}
-function finish() {
-  sess.phase = 'end'; sess.ended = Date.now();
-  saveLocal(); Cloud.flushNow();
-  renderSession(); confetti();
-}
-function renderEnd() {
-  const v = $('#view');
-  const tot = sess.right + sess.wrong, acc = tot ? Math.round(sess.right / tot * 100) : 100;
-  const mins = Math.max(1, Math.round(((sess.ended || Date.now()) - sess.started) / 60000));
-  const mist = [...sess.mistakes].map(id => findWord(id)[0]).filter(Boolean);
-  const msg = acc >= 90 ? '¡Excelente!' : acc >= 70 ? '¡Muy bien!' : acc >= 50 ? '¡Bien hecho!' : '¡Sigue así!';
-  v.innerHTML = `<div class="sess"><section class="qcard tile end">
-    <p class="eyebrow">Runde geschafft</p>
-    <div class="big">${msg}</div>
-    <div class="end-stats num"><div><b>${acc}%</b><span>richtig</span></div><div><b>${sess.total}</b><span>Karten</span></div><div><b>+${sess.xp}</b><span>XP</span></div><div><b>${mins} min</b><span>Zeit</span></div></div>
-  </section>
-  ${mist.length ? `<section class="panel"><div class="section-head" style="margin-bottom:6px"><h2>Daran arbeiten wir noch</h2><span class="spacer"></span><button class="btn primary sm" data-act="redo-mistakes">${icon('refresh')}Fehler nochmal üben</button></div>
-    <ul class="plist">${mist.map(w => `<li><button class="icon-btn" data-act="say" data-text="${esc(w.es)}" aria-label="Vorlesen">${icon('speaker')}</button><div class="t"><b lang="es">${esc(w.es)}</b><span class="muted small">${esc(w.de)}</span></div></li>`).join('')}</ul></section>` : ''}
-  <div class="row" style="justify-content:center"><button class="btn blue big" data-act="again-round">${icon('play')}Noch eine Runde</button><button class="btn ghost big" data-act="close-sess">Zur Startseite</button></div></div>`;
 }
