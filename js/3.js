@@ -69,6 +69,162 @@ window.addEventListener('appinstalled', () => { installEvt = null; toast('Vocabl
 const isStandalone = () => { try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; } };
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
+/* ================= Konto (Firebase, nur in der GitHub-Version) ================= */
+// Öffentliche Projekt-Kennungen (kein Geheimnis) – geschützt werden die Daten durch die Firestore-Regeln.
+const FB_CONFIG = {
+  apiKey: 'AIzaSyCJJQMYI-P3vspxhkQhGsXmZI5U7SK9ZMk',
+  authDomain: 'vocablo-7c59b.firebaseapp.com',
+  projectId: 'vocablo-7c59b',
+  storageBucket: 'vocablo-7c59b.firebasestorage.app',
+  messagingSenderId: '867782009048',
+  appId: '1:867782009048:web:a04f9fa231044ab75337ad'
+};
+const FB_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
+const AUTH_ERR = {
+  'auth/invalid-email': 'Diese E-Mail-Adresse ist ungültig.',
+  'auth/missing-email': 'Bitte gib deine E-Mail-Adresse ein.',
+  'auth/missing-password': 'Bitte gib dein Passwort ein.',
+  'auth/invalid-credential': 'E-Mail oder Passwort stimmt nicht.',
+  'auth/invalid-login-credentials': 'E-Mail oder Passwort stimmt nicht.',
+  'auth/wrong-password': 'E-Mail oder Passwort stimmt nicht.',
+  'auth/user-not-found': 'E-Mail oder Passwort stimmt nicht.',
+  'auth/email-already-in-use': 'Mit dieser E-Mail gibt es schon ein Konto. Melde dich an oder setze dein Passwort zurück.',
+  'auth/weak-password': 'Das Passwort braucht mindestens 6 Zeichen.',
+  'auth/too-many-requests': 'Zu viele Versuche. Warte kurz und versuch es dann noch einmal.',
+  'auth/network-request-failed': 'Keine Verbindung. Prüfe dein Internet und versuch es noch einmal.',
+  'auth/popup-blocked': 'Das Anmeldefenster wurde blockiert. Erlaube Pop-ups für diese Seite oder melde dich mit E-Mail an.',
+  'auth/operation-not-allowed': 'Diese Anmeldeart ist noch nicht freigeschaltet. Nutze bitte die andere Anmeldeart.',
+  'auth/unauthorized-domain': 'Diese Adresse ist für die Anmeldung noch nicht freigegeben.',
+  'auth/requires-recent-login': 'Aus Sicherheitsgründen bitte einmal ab- und wieder anmelden, dann noch einmal versuchen.',
+  'auth/user-disabled': 'Dieses Konto ist gesperrt.'
+};
+const authError = e => (e && AUTH_ERR[e.code]) || 'Das hat nicht geklappt. Bitte versuch es noch einmal.';
+const Account = {
+  state: 'off', user: null, auth: null, db: null, // state: off | loading | ready | failed
+  available() { return this.state === 'ready'; },
+  async init() {
+    if (hasClaude() || !/^https?:$/.test(location.protocol)) return;
+    this.state = 'loading';
+    try {
+      await loadScript(FB_SDK + 'firebase-app-compat.js');
+      await Promise.all([loadScript(FB_SDK + 'firebase-auth-compat.js'), loadScript(FB_SDK + 'firebase-firestore-compat.js')]);
+      const app = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(FB_CONFIG);
+      this.auth = app.auth(); this.auth.languageCode = 'de';
+      this.db = app.firestore();
+    } catch (e) { console.error(e); this.state = 'failed'; renderAccountBtn(); refresh(['optionen']); return; }
+    this.state = 'ready';
+    this.auth.onAuthStateChanged(u => this.onUser(u));
+  },
+  onUser(u) {
+    if (!u) {
+      this.user = null;
+      if (Cloud.kind === 'fb') { Cloud.detach(); Cloud.kind = ''; }
+      renderAccountBtn(); refresh(); return;
+    }
+    this.user = u;
+    // Lokale Daten eines anderen Kontos gehören nicht in dieses Konto
+    if (S.owner && S.owner !== u.uid) { const dev = S.device; S = freshState(); S.device = dev; sess = null; applySkin(); }
+    S.owner = u.uid; saveLocal();
+    const col = this.db.collection('users').doc(u.uid).collection('data');
+    Cloud.kind = 'fb';
+    Cloud.attach(col, (next, err) => col.onSnapshot({ includeMetadataChanges: true }, next, err));
+    renderAccountBtn(); refresh();
+  },
+  label() { const u = this.user; return u ? (u.displayName || u.email || 'Dein Konto') : ''; },
+  async google() {
+    try { await this.auth.signInWithPopup(new window.firebase.auth.GoogleAuthProvider()); this.afterLogin(); }
+    catch (e) { if (e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request')) return; this.msg(authError(e)); }
+  },
+  async email(mode) {
+    const m = $('#l-mail'), p = $('#l-pass'); if (!m || !p) return;
+    const mail = m.value.trim(), pass = p.value;
+    if (!mail) { this.msg(AUTH_ERR['auth/missing-email']); m.focus(); return; }
+    if (pass.length < 6) { this.msg(AUTH_ERR['auth/weak-password']); p.focus(); return; }
+    this.msg(mode === 'signup' ? 'Konto wird erstellt …' : 'Anmeldung läuft …');
+    try {
+      if (mode === 'signup') await this.auth.createUserWithEmailAndPassword(mail, pass);
+      else await this.auth.signInWithEmailAndPassword(mail, pass);
+      this.afterLogin();
+    } catch (e) { this.msg(authError(e)); }
+  },
+  async reset() {
+    const m = $('#l-mail'); const mail = m ? m.value.trim() : '';
+    if (!mail) { this.msg('Trag zuerst deine E-Mail-Adresse ein, dann schicke ich dir einen Link.'); if (m) m.focus(); return; }
+    try { await this.auth.sendPasswordResetEmail(mail); } catch (e) { if (e && e.code !== 'auth/user-not-found') { this.msg(authError(e)); return; } }
+    this.msg('Falls es ein Konto mit dieser E-Mail gibt, ist jetzt ein Link zum Zurücksetzen unterwegs. Schau auch im Spam-Ordner.');
+  },
+  msg(t) { const el = $('#l-msg'); if (el) el.textContent = t; },
+  afterLogin() {
+    const bd = modals[modals.length - 1]; if (bd && bd.querySelector('#login-form')) closeModal(bd, true);
+    toast(`Angemeldet als ${this.label()}. Dein Fortschritt wird jetzt gesichert.`, 'ok');
+    renderAccountBtn(); refresh();
+  },
+  async waitForSync(ms = 6000) {
+    const t0 = Date.now(); Cloud.flushNow();
+    while (Date.now() - t0 < ms && (Cloud.flushing || Cloud.dirty.size || Cloud.removed.size)) await new Promise(r => setTimeout(r, 200));
+    try { await Promise.race([this.db.waitForPendingWrites(), new Promise(r => setTimeout(r, 3000))]); } catch { }
+  },
+  async logout() {
+    if (!this.user) return;
+    if (!await confirmBox({ title: 'Abmelden?', text: 'Dein Fortschritt bleibt in deinem Konto gespeichert. Auf diesem Gerät werden die Vokabeln entfernt, bis du dich wieder anmeldest.', ok: 'Abmelden' })) return;
+    await this.waitForSync();
+    Cloud.detach(); Cloud.kind = '';
+    try { await this.auth.signOut(); } catch { }
+    const dev = S.device; S = freshState(); S.device = dev; sess = null; saveLocal(); applySkin();
+    toast('Abgemeldet.'); go('start');
+  },
+  async remove() {
+    const u = this.user; if (!u) return;
+    if (!await confirmBox({ title: 'Konto löschen?', text: 'Dein Konto und alle gespeicherten Vokabeln und Lernstände werden endgültig gelöscht. Das lässt sich nicht rückgängig machen. Speichere vorher ein Backup, wenn du die Vokabeln behalten möchtest.', ok: 'Endgültig löschen', danger: true })) return;
+    const col = this.db.collection('users').doc(u.uid).collection('data');
+    Cloud.detach(); Cloud.kind = '';
+    try {
+      const snap = await col.get();
+      for (const d of snap.docs) await d.ref.delete();
+      await u.delete();
+    } catch (e) {
+      toast(authError(e), 'warn');
+      if (this.user) { Cloud.kind = 'fb'; Cloud.attach(col, (next, err) => col.onSnapshot({ includeMetadataChanges: true }, next, err)); }
+      return;
+    }
+    const dev = S.device; S = freshState(); S.device = dev; sess = null; saveLocal(); applySkin();
+    toast('Dein Konto wurde gelöscht.'); go('start');
+  }
+};
+function openLogin() {
+  if (!Account.available()) { toast('Die Anmeldung ist gerade nicht erreichbar. Prüfe deine Internetverbindung.', 'warn'); return; }
+  openModal(`<h2>Anmelden oder Konto erstellen</h2>
+    <p class="muted">Mit einem Konto ist dein Fortschritt sicher gespeichert und auf all deinen Geräten gleich. Was du auf diesem Gerät schon gelernt hast, wird übernommen.</p>
+    <button class="btn ghost big" type="button" data-act="login-google" style="width:100%">${icon('user')}Mit Google anmelden</button>
+    <div class="or"><span>oder mit E-Mail</span></div>
+    <form id="login-form" class="formgrid" novalidate>
+      <div class="field"><label for="l-mail">E-Mail</label><input class="input" id="l-mail" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><label for="l-pass">Passwort (mindestens 6 Zeichen)</label><input class="input" id="l-pass" type="password" autocomplete="current-password"></div>
+      <p class="small" id="l-msg" role="status"></p>
+      <div class="modal-actions" style="justify-content:space-between"><button type="button" class="btn ghost sm" data-act="login-reset">Passwort vergessen?</button>
+        <div class="row"><button type="submit" class="btn ghost" data-mode="signup">Konto erstellen</button><button type="submit" class="btn primary" data-mode="signin">Anmelden</button></div></div>
+    </form>`);
+}
+function renderAccountBtn() {
+  const b = $('#acct'); if (!b) return;
+  if (hasClaude() || Account.state === 'off' || Account.state === 'failed') { b.hidden = true; return; }
+  b.hidden = false;
+  const u = Account.user;
+  b.innerHTML = u ? `<span class="acct-av">${esc((Account.label()[0] || '?').toUpperCase())}</span><span class="label">Konto</span>` : `${icon('user')}<span class="label">Anmelden</span>`;
+  b.title = u ? `Angemeldet als ${Account.label()}` : 'Anmelden, damit kein Fortschritt verloren geht';
+  b.setAttribute('aria-label', b.title);
+}
+function accountPanelHTML() {
+  if (hasClaude() || Account.state === 'off') return '';
+  if (Account.state === 'failed') return `<section class="panel"><h2>${icon('user')} Konto</h2><p class="muted">Die Anmeldung konnte nicht geladen werden. Prüfe deine Internetverbindung und lade die Seite neu. Deine Daten bleiben in diesem Browser gespeichert.</p></section>`;
+  if (Account.state === 'loading') return `<section class="panel"><h2>${icon('user')} Konto</h2><p class="muted">Wird geladen …</p></section>`;
+  const u = Account.user;
+  if (!u) return `<section class="panel"><h2>${icon('user')} Konto</h2><p class="muted">Mit einem kostenlosen Konto geht kein Fortschritt verloren – auch nicht bei einem neuen Handy. Deine Vokabeln sind dann auf allen Geräten gleich.</p>
+    <button class="btn primary" data-act="account">${icon('user')}Anmelden oder Konto erstellen</button></section>`;
+  return `<section class="panel"><h2>${icon('user')} Konto</h2><p class="muted">Angemeldet als <b>${esc(Account.label())}</b>${u.displayName && u.email ? ` (${esc(u.email)})` : ''}. Status: ${esc(SYNC_LABEL[Cloud.status] || '')}.</p>
+    <div class="row"><button class="btn ghost" data-act="logout">Abmelden</button><button class="btn ghost" data-act="delete-account" style="color:var(--coral)">${icon('trash')}Konto löschen</button></div></section>`;
+}
+
 /* ================= Router ================= */
 const VIEWS = ['start', 'lernen', 'woerter', 'import', 'optionen'];
 let current = 'start';
@@ -103,138 +259,5 @@ function refresh(only) {
     if (current === 'woerter') renderWordList();
     return;
   }
-  render();
-}
-
-/* ================= Start view ================= */
-function greeting() { const h = new Date().getHours(); return h < 12 ? '¡Buenos días!' : h < 19 ? '¡Buenas tardes!' : '¡Buenas noches!'; }
-function counts(deckIds) {
-  const st = S.meta.settings, now = Date.now(), ds = dirsFor(st.direction);
-  let due = 0, newCards = 0; const lv = { new: 0, learning: 0, known: 0 };
-  for (const [w] of allWords(deckIds)) {
-    lv[wordLevel(w)]++;
-    for (const d of ds) { const c = w.srs[d]; if (isDue(c, now)) due++; else if (!c.seen) newCards++; }
-  }
-  return { due, newCards, lv, total: lv.new + lv.learning + lv.known };
-}
-function renderStart() {
-  const v = $('#view');
-  const total = allWords().length;
-  if (!total) { v.innerHTML = emptyStartHTML(); return; }
-  const st = S.meta.settings, c = counts(), day = getDay(todayKey());
-  const newLeft = Math.min(c.newCards, Math.max(0, st.newPerDay - day.newLearned));
-  const goal = Math.max(1, st.dailyGoal), p = clamp(day.answers / goal, 0, 1), circ = 2 * Math.PI * 52;
-  const acc = day.answers ? Math.round(day.correct / day.answers * 100) : 0;
-  const lvlNo = Math.floor(S.meta.stats.xp / 500) + 1;
-  const todo = c.due + newLeft;
-  const title = todo ? `${plural(todo, 'Karte wartet', 'Karten warten')} auf dich` : (day.answers >= goal ? 'Tagesziel geschafft. ¡Fantástico!' : 'Alles wiederholt – stark!');
-  const lead = todo ? `${c.due} zum Wiederholen · ${newLeft} neue Wörter für heute` : 'Du kannst trotzdem vorauslernen, ein Crash-Training machen oder neue Vokabeln importieren.';
-  let html = `
-  <section class="hero tile">
-    <div>
-      <p class="eyebrow">${greeting()}</p>
-      <h1>${esc(title)}</h1>
-      <p class="lead">${esc(lead)}</p>
-      <div class="row">
-        <button class="btn primary big" data-act="quickstart">${icon('play')}${todo ? 'Jetzt lernen' : 'Vorauslernen'}</button>
-        <a class="btn on-hero" href="#import">${icon('camera')}Foto importieren</a>
-      </div>
-    </div>
-    <div class="ring-wrap" role="img" aria-label="Tagesziel: ${day.answers} von ${goal} Karten">
-      <svg class="ring" viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="52"/><circle class="fg" cx="60" cy="60" r="52" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${(circ * (1 - p)).toFixed(1)}"/></svg>
-      <div class="ring-label"><b class="num">${day.answers}</b><span>von ${goal} heute</span></div>
-    </div>
-  </section>
-  <div class="stats">
-    <div class="stat" style="--c:var(--coral)"><div class="ico">${icon('flame')}</div><div><b class="num">${streak()}</b><span>Tage Serie</span></div></div>
-    <div class="stat" style="--c:var(--mint)"><div class="ico">${icon('target')}</div><div><b class="num">${acc}%</b><span>richtig heute</span></div></div>
-    <div class="stat" style="--c:var(--cobalt)"><div class="ico">${icon('book')}</div><div><b class="num">${c.lv.known}<small class="muted" style="font-size:1rem"> / ${c.total}</small></b><span>Wörter sitzen</span></div></div>
-    <div class="stat" style="--c:var(--violet)"><div class="ico">${icon('trophy')}</div><div><b class="num">Lv ${lvlNo}</b><span>${S.meta.stats.xp} XP gesamt</span></div></div>
-  </div>
-  <section>
-    <div class="section-head"><div><h2>Deine Lektionen</h2><p class="muted small">Tippe auf „Crash-Training“, wenn ein Test ansteht.</p></div><span class="spacer"></span><button class="btn ghost sm" data-act="new-deck">${icon('plus')}Lektion</button></div>
-    <div class="decks">${decks().map(deckCardHTML).join('')}</div>
-  </section>
-  <div class="two">
-    <section class="panel"><div class="section-head" style="margin-bottom:10px"><h2>Deine letzten 12 Wochen</h2></div>${heatmapHTML()}<p class="muted small" style="margin-top:10px">Jedes Kästchen ist ein Tag. Je kräftiger, desto mehr hast du geübt.</p></section>
-    <section class="panel">${problemHTML()}</section>
-  </div>`;
-  v.innerHTML = html;
-}
-function deckCardHTML(d) {
-  const c = counts([d.id]); const t = Math.max(1, c.total);
-  const initials = (d.name.replace(/^beispiel\s*·\s*/i, '').match(/\d+/) || [d.name.replace(/[^\p{L}\d]/gu, '').slice(0, 2)])[0] || '·';
-  return `<article class="deck" style="--c:${d.color}">
-    <div class="deck-top"><div class="mono" aria-hidden="true">${esc(String(initials).slice(0, 3).toUpperCase())}</div>
-      <div style="min-width:0;flex:1"><div class="deck-name">${esc(d.name)}</div><div class="muted small">${plural(c.total, 'Wort', 'Wörter')} · ${c.due} fällig</div></div>
-      <button class="icon-btn" data-act="deck-share" data-id="${esc(d.id)}" aria-label="Lektion teilen" title="Mit Freunden teilen">${icon('share')}</button><button class="icon-btn" data-act="deck-menu" data-id="${esc(d.id)}" aria-label="Lektion bearbeiten" title="Bearbeiten">${icon('edit')}</button></div>
-    <div><div class="mbar" aria-hidden="true"><i class="k" style="width:${c.lv.known / t * 100}%"></i><i class="l" style="width:${c.lv.learning / t * 100}%"></i></div>
-    <div class="legend" style="margin-top:8px"><span><i style="background:var(--mint)"></i>${c.lv.known} sitzen</span><span><i style="background:var(--saffron)"></i>${c.lv.learning} lernend</span><span><i style="background:var(--surface-2)"></i>${c.lv.new} neu</span></div></div>
-    <div class="row"><button class="btn blue sm" data-act="learn-deck" data-id="${esc(d.id)}">${icon('play')}Lernen</button><button class="btn ghost sm" data-act="crash-deck" data-id="${esc(d.id)}">${icon('bolt')}Crash-Training</button></div>
-  </article>`;
-}
-function heatmapHTML() {
-  const end = new Date(); end.setHours(12, 0, 0, 0);
-  const start = new Date(end); start.setDate(start.getDate() - 83 - ((end.getDay() + 6) % 7)); // Montag ausrichten
-  const cells = []; const tk = todayKey();
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-    const k = dateKey(d), a = getDay(k).answers;
-    const l = a === 0 ? 0 : a < 10 ? 1 : a < 30 ? 2 : a < 60 ? 3 : 4;
-    cells.push(`<i data-l="${l}" class="${k === tk ? 'today' : ''}" title="${esc(d.toLocaleDateString('de-DE'))}: ${a} Karten"></i>`);
-  }
-  return `<div class="heat" role="img" aria-label="Lernaktivität der letzten 12 Wochen">${cells.join('')}</div>`;
-}
-function problemHTML() {
-  const ps = allWords().filter(([w]) => isProblem(w)).sort((a, b) => (b[0].srs.de2es.wrong + b[0].srs.es2de.wrong) - (a[0].srs.de2es.wrong + a[0].srs.es2de.wrong)).slice(0, 6);
-  if (!ps.length) return `<h2>Problemwörter</h2><p class="muted" style="margin-top:8px">Noch keine. Wörter, die du öfter falsch hast, landen hier, damit du sie gezielt üben kannst.</p>`;
-  return `<div class="section-head" style="margin-bottom:6px"><h2>Problemwörter</h2><span class="spacer"></span><button class="btn primary sm" data-act="learn-problem">${icon('target')}Gezielt üben</button></div>
-  <ul class="plist">${ps.map(([w]) => `<li><button class="icon-btn" data-act="say" data-text="${esc(w.es)}" aria-label="Vorlesen">${icon('speaker')}</button><div class="t"><b>${esc(w.es)}</b><span class="muted small">${esc(w.de)}</span></div><span class="badge-bad">${w.srs.de2es.wrong + w.srs.es2de.wrong}× falsch</span></li>`).join('')}</ul>`;
-}
-function emptyStartHTML() {
-  return `<section class="hero tile empty" style="grid-template-columns:1fr">
-    <div>
-      <p class="eyebrow">¡Bienvenido!</p>
-      <h1>Dein Spanisch-Vokabeltrainer</h1>
-      <p class="lead">Fotografiere die Vokabelliste aus deinem Buch, Vocablo liest sie ab – und Vocablo fragt dich so lange ab, bis jedes Wort sitzt.</p>
-      <div class="cards3">
-        <button class="choice" data-act="goto" data-to="import">${icon('camera')}<b>Foto importieren</b><span>Buchseite fotografieren oder hochladen</span></button>
-        <button class="choice" data-act="add-word">${icon('pen')}<b>Wörter eintippen</b><span>Einzeln oder als Liste einfügen</span></button>
-        <button class="choice" data-act="load-sample">${icon('spark')}<b>Beispiel ausprobieren</b><span>18 Wörter „En la ciudad“ zum Testen</span></button>
-      </div>
-    </div>
-  </section>
-  <div class="tips">
-    <div><b>Wiederholen, bis es sitzt</b>Falsche Wörter kommen in derselben Runde wieder – und später genau dann, wenn du sie sonst vergessen würdest.</div>
-    <div><b>Crash-Training vor dem Test</b>Eine ganze Lektion drillen, bis jedes Wort zweimal richtig war.</div>
-    <div><b>Überall dabei</b>${Cloud.status === 'local' ? 'Deine Daten werden in diesem Browser gespeichert. Backups gibt es unter Optionen.' : 'Deine Vokabeln werden in deinem Claude-Konto gesichert und zwischen deinen Geräten synchronisiert.'}</div>
-  </div>`;
-}
-
-/* ================= Sample data ================= */
-const SAMPLE = [
-  ['la ciudad', 'die Stadt', 'Nomen', 'Vivo en una ciudad grande.', 'Ich wohne in einer großen Stadt.'],
-  ['la calle', 'die Straße', 'Nomen', 'La calle es muy larga.', 'Die Straße ist sehr lang.'],
-  ['el mercado', 'der Markt', 'Nomen', 'Compramos fruta en el mercado.', 'Wir kaufen Obst auf dem Markt.'],
-  ['la panadería', 'die Bäckerei', 'Nomen', '', ''],
-  ['la estación', 'der Bahnhof', 'Nomen', '¿Dónde está la estación?', 'Wo ist der Bahnhof?'],
-  ['el autobús', 'der Bus', 'Nomen', 'Tomo el autobús a las ocho.', 'Ich nehme den Bus um acht.'],
-  ['ir', 'gehen, fahren', 'Verb', 'Voy al cine.', 'Ich gehe ins Kino.', 'unregelmäßig: voy, vas, va, vamos, vais, van'],
-  ['hablar', 'sprechen', 'Verb', '¿Hablas español?', 'Sprichst du Spanisch?'],
-  ['comer', 'essen', 'Verb', '', ''],
-  ['grande', 'groß', 'Adjektiv', '', ''],
-  ['pequeño', 'klein', 'Adjektiv', '', ''],
-  ['barato', 'billig, günstig', 'Adjektiv', '', ''],
-  ['caro', 'teuer', 'Adjektiv', '', ''],
-  ['a la derecha', 'rechts', 'Ausdruck', '', ''],
-  ['a la izquierda', 'links', 'Ausdruck', '', ''],
-  ['todo recto', 'geradeaus', 'Ausdruck', 'Siga todo recto.', 'Gehen Sie geradeaus.'],
-  ['¿Dónde está…?', 'Wo ist …?', 'Ausdruck', '', ''],
-  ['cerca de', 'in der Nähe von', 'Ausdruck', 'El hotel está cerca de la playa.', 'Das Hotel ist in der Nähe des Strandes.']
-];
-function loadSample() {
-  const d = newDeck('Beispiel · Unidad 1: En la ciudad', COLORS[0]); d.sample = true;
-  d.words = SAMPLE.map(([es, de, type, example, exampleDe, note]) => sanitizeWord({ es, de, type, example, exampleDe, note: note || '' }));
-  touchDeck(d.id);
-  toast('Beispiel-Lektion geladen – leg los!', 'ok');
   render();
 }
