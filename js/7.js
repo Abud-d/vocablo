@@ -6,9 +6,9 @@ function renderImport() {
   const v = $('#view');
   if (imp.rows) { v.innerHTML = reviewHTML(); return; }
   v.innerHTML = `
-  <div><h1>Vokabeln importieren</h1><p class="muted" style="margin-top:6px">Aus einem Foto deines Buches, aus einer Liste oder aus einem Backup.</p></div>
-  <div class="seg" role="tablist" aria-label="Import-Art">${[['foto', 'camera', 'Foto'], ['text', 'text', 'Text / Liste'], ['datei', 'file', 'Backup-Datei']].map(([k, ic, t]) => `<button role="tab" data-act="imp-tab" data-tab="${k}" aria-pressed="${imp.tab === k}" aria-selected="${imp.tab === k}">${icon(ic)} ${t}</button>`).join('')}</div>
-  ${imp.tab === 'foto' ? photoTabHTML() : imp.tab === 'text' ? textTabHTML() : fileTabHTML()}`;
+  <div><h1>Vokabeln importieren</h1><p class="muted" style="margin-top:6px">Aus einem Foto deines Buches, aus einer Liste, einer Datei – oder aus einer anderen Vokabel-App.</p></div>
+  <div class="seg" role="tablist" aria-label="Import-Art">${[['foto', 'camera', 'Foto'], ['text', 'text', 'Text / Liste'], ['datei', 'file', 'Datei'], ['app', 'phone', 'Andere App']].map(([k, ic, t]) => `<button role="tab" data-act="imp-tab" data-tab="${k}" aria-pressed="${imp.tab === k}" aria-selected="${imp.tab === k}">${icon(ic)} ${t}</button>`).join('')}</div>
+  ${imp.tab === 'foto' ? photoTabHTML() : imp.tab === 'text' ? textTabHTML() : imp.tab === 'app' ? appTabHTML() : fileTabHTML()}`;
   if (imp.busy) startBusyTicker();
 }
 function photoTabHTML() {
@@ -41,7 +41,7 @@ function textTabHTML() {
   return `<div class="panel formgrid">
     <div class="field"><label for="imp-text">Eine Vokabel pro Zeile</label>
     <textarea class="input" id="imp-text" rows="10" placeholder="el perro - der Hund&#10;la casa = das Haus&#10;hablar; sprechen&#10;comer	essen">${esc(imp.text)}</textarea></div>
-    <p class="muted small">Trennzeichen: Bindestrich, =, Semikolon, Doppelpunkt oder Tab. Spanisch links, Deutsch rechts – wenn es andersherum ist, tauscht Vocablo automatisch.</p>
+    <p class="muted small">Trennzeichen: Bindestrich, =, Semikolon, Doppelpunkt oder Tab. Spanisch links, Deutsch rechts – wenn es andersherum ist, tauscht Vocablo automatisch. Auch kopierte Excel-Zellen und Exporte aus Quizlet oder Anki kannst du direkt einfügen.</p>
     <div class="row"><button class="btn blue" data-act="text-parse">${icon('list')}Liste prüfen</button>
     ${AI.fn ? `<button class="btn ghost" data-act="text-ai">${icon('spark')}Unordentlichen Text mit Claude aufbereiten</button>` : ''}</div>
     ${imp.error ? `<div class="fb bad"><p>${esc(imp.error)}</p></div>` : ''}
@@ -50,11 +50,51 @@ function textTabHTML() {
 }
 function fileTabHTML() {
   return `<div class="panel formgrid">
-    <h2>Backup, geteilte Lektion oder Tabelle laden</h2>
-    <p class="muted">Ein Vocablo-Backup (.json) stellt Lektionen samt Lernstand wieder her. Eine geteilte Lektion von Freunden (vocablo-lektion-….json) oder eine CSV-Datei (z. B. aus Excel oder Anki: Spanisch;Deutsch) wird als neue Lektion importiert.</p>
-    <div class="row"><label class="btn blue" for="imp-file">${icon('upload')}Datei auswählen</label><input type="file" id="imp-file" accept=".json,.csv,.txt,.tsv,application/json,text/csv,text/plain" hidden></div>
+    <h2>Datei laden</h2>
+    <p class="muted">Ein Vocablo-Backup (.json) stellt Lektionen samt Lernstand wieder her. Alles andere wird als neue Lektion importiert: geteilte Lektionen von Freunden, Excel-Tabellen (.xlsx), CSV-Dateien und Text-Exporte aus Anki, Quizlet & Co.</p>
+    <div class="row"><label class="btn blue" for="imp-file">${icon('upload')}Datei auswählen</label><input type="file" id="imp-file" accept="${IMPORT_ACCEPT}" hidden></div>
+    <p class="muted small">Tabellen: Spanisch in der ersten, Deutsch in der zweiten Spalte (oder mit Überschriften wie „Spanisch“ und „Deutsch“). Optional dahinter: Wortart, Beispiel, Notiz.</p>
     ${imp.error ? `<div class="fb bad"><p>${esc(imp.error)}</p></div>` : ''}
   </div>`;
+}
+const IMPORT_ACCEPT = '.json,.csv,.txt,.tsv,.xlsx,.apkg,.colpkg,.xls,.ods,.numbers,application/json,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+// Andere Vokabel-Apps: was exportiert werden kann, wird direkt gelesen – sonst führen Screenshots zum Ziel
+function appTabHTML() {
+  const card = (name, color, steps, actions) => `<section class="panel appcard" style="--c:${color}"><h3><span class="mono" aria-hidden="true">${esc(name[0])}</span>${esc(name)}</h3><ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol><div class="row">${actions}</div></section>`;
+  const shots = `<label class="btn blue sm" for="app-shots">${icon('camera')}Screenshots hochladen</label>`;
+  return `<input type="file" id="app-shots" accept="image/*" multiple hidden>
+  <p class="muted">Deine Listen stecken in einer anderen App? So holst du sie rüber – danach prüfst du alles in einer Tabelle, bevor es gespeichert wird.</p>
+  <div class="appgrid">
+    ${card('cabuu', '#ff7a3d', [
+      'cabuu hat keine Export-Funktion – Listen lassen sich dort nur als Link für die cabuu-App teilen. Darum: <b>Screenshots</b>.',
+      'Öffne die Liste in cabuu, sodass Wort und Übersetzung zu sehen sind, und mach Screenshots. Scroll weiter und mach den nächsten, bis alle Wörter drauf sind.',
+      'Lade alle Screenshots auf einmal hoch – Vocablo liest sie ab (auch im Dunkelmodus).'
+    ], shots)}
+    ${card('Quizlet', '#4255ff', [
+      'Öffne dein Set auf <b>quizlet.com</b> (am Computer), klicke auf <b>⋯</b> und dann <b>Exportieren</b>.',
+      'Lass die Einstellungen auf <b>Tab</b> und <b>Neue Zeile</b> und klicke auf <b>Text kopieren</b>.',
+      'Füge den Text hier unter „Text / Liste“ ein.'
+    ], `<button class="btn blue sm" data-act="imp-tab" data-tab="text">${icon('text')}Text einfügen</button>${shots.replace('blue', 'ghost')}`)}
+    ${card('Anki', '#3a7bd5', [
+      'In Anki am Computer: <b>Datei → Exportieren</b>.',
+      'Wähle <b>Notizen als Klartext (.txt)</b> und den Stapel aus. Das .apkg-Format kann Vocablo nicht lesen.',
+      'Lade die .txt-Datei hier hoch.'
+    ], `<label class="btn blue sm" for="imp-file">${icon('upload')}Datei laden</label><input type="file" id="imp-file" accept="${IMPORT_ACCEPT}" hidden>`)}
+    ${card('Excel, Google Tabellen & Numbers', '#1f9d55', [
+      'Spanisch in eine Spalte, Deutsch in die nächste.',
+      'Entweder die Zellen markieren, kopieren und unter „Text / Liste“ einfügen – oder die Datei als <b>.xlsx</b> oder <b>.csv</b> speichern und hochladen.'
+    ], `<button class="btn blue sm" data-act="imp-tab" data-tab="text">${icon('text')}Zellen einfügen</button><button class="btn ghost sm" data-act="imp-tab" data-tab="datei">${icon('file')}Datei laden</button>`)}
+    ${card('phase6, Duolingo, simpleclub & andere', '#8a5cf6', [
+      'Hat die App eine Export- oder Teilen-Funktion als Text, CSV oder Excel? Dann einfügen bzw. hochladen.',
+      'Wenn nicht: genau wie bei cabuu <b>Screenshots</b> der Wortliste machen und hochladen.',
+      '<b>Tipp fürs Handy:</b> Auf dem iPhone kannst du Text im Screenshot direkt markieren und kopieren (Live Text), bei Android mit Google Lens („Text kopieren“). Das ist oft noch genauer.'
+    ], `${shots}<button class="btn ghost sm" data-act="imp-tab" data-tab="text">${icon('text')}Text einfügen</button>`)}
+    ${card('Freunde mit Vocablo', '#e8513d', [
+      'Freunde öffnen ihre Lektion und tippen auf <b>Teilen</b>.',
+      'Den Link einfach öffnen – oder die geschickte Datei hier laden.'
+    ], `<button class="btn ghost sm" data-act="imp-tab" data-tab="datei">${icon('file')}Datei laden</button>`)}
+  </div>
+  ${imp.error ? `<div class="fb bad"><p>${esc(imp.error)}</p></div>` : ''}`;
 }
 let busyTicker = null;
 function startBusyTicker() {
@@ -86,7 +126,7 @@ async function toJpeg(file) {
   c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
   return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('toBlob')), 'image/jpeg', 0.9));
 }
-const EXTRACT_PROMPT = `Du bekommst Foto(s) einer Seite aus einem Spanisch-Lehrbuch oder Vokabelheft für deutschsprachige Lernende.
+const EXTRACT_PROMPT = `Du bekommst Foto(s) einer Seite aus einem Spanisch-Lehrbuch oder Vokabelheft – oder Screenshots einer Vokabel-App – für deutschsprachige Lernende.
 Aufgabe: Lies ALLE Vokabeln vollständig und exakt ab, in der Reihenfolge wie im Buch.
 Regeln:
 - "es": der spanische Ausdruck genau wie gedruckt, mit allen Akzenten (á é í ó ú ü ñ) und ¿ ¡. Bei Nomen den bestimmten Artikel voranstellen (el/la/los/las), wenn er im Buch steht oder sich aus der Angabe (m/f) eindeutig ergibt.
@@ -94,7 +134,7 @@ Regeln:
 - "type": genau eines von "Nomen", "Verb", "Adjektiv", "Adverb", "Ausdruck", "Sonstiges".
 - "example": spanischer Beispielsatz nur, wenn er auf der Seite steht, sonst "". "exampleDe": seine deutsche Übersetzung, wenn vorhanden, sonst "".
 - "note": kurze Zusatzangaben aus dem Buch (z. B. unregelmäßig, Plural, o→ue), sonst "".
-- Lautschrift, Seitenzahlen, Überschriften und Übungsanweisungen weglassen. Nichts erfinden, was nicht auf den Bildern steht.
+- Lautschrift, Seitenzahlen, Überschriften und Übungsanweisungen weglassen, bei Screenshots auch Bedienelemente der App (Knöpfe, Menüs, Uhrzeit, Fortschritt, Lernstand). Steht die Übersetzung unter dem Wort statt daneben, gehören beide zusammen. Nichts erfinden, was nicht auf den Bildern steht.
 - "lesson": Name der Lektion/Unidad, wenn auf der Seite erkennbar, sonst "".
 Antworte nur mit JSON in genau dieser Form:
 {"lesson":"Unidad 3","words":[{"es":"el perro","de":"der Hund","type":"Nomen","example":"","exampleDe":"","note":"","guessed":false}]}`;
@@ -215,8 +255,10 @@ function saveReview() {
 }
 async function importFile(file) {
   imp.error = '';
+  if (imp.tab === 'app') imp.tab = 'datei';
+  if (await importOther(file)) return;
   let text = '';
-  try { text = await file.text(); } catch { imp.error = 'Die Datei konnte nicht gelesen werden.'; render(); return; }
+  try { text = await readText(file); } catch { imp.error = 'Die Datei konnte nicht gelesen werden.'; render(); return; }
   if (/\.json$/i.test(file.name) || /^\s*\{/.test(text)) {
     let data; try { data = JSON.parse(text); } catch { imp.error = 'Das ist keine gültige Backup-Datei (JSON fehlerhaft).'; render(); return; }
     if (data && data.type === 'deck' && data.deck && Array.isArray(data.deck.words)) {
@@ -243,18 +285,177 @@ async function importFile(file) {
     }
     saveLocal(); applySkin(); toast('Backup geladen', 'ok'); go('start'); return;
   }
-  const rows = parseCSV(text);
+  const { rows, lesson } = parseTextFull(text);
   if (!rows.length) { imp.error = 'In der Datei wurden keine Vokabel-Paare gefunden. Erwartet: eine Zeile pro Vokabel, Spanisch;Deutsch.'; render(); return; }
-  setReview(rows, file.name.replace(/\.[^.]+$/, '')); render();
+  setReview(rows, lesson || fileBase(file.name)); render();
 }
-function parseCSV(text) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim());
-  if (!lines.length) return [];
-  const sep = ['\t', ';', ','].find(s => lines.slice(0, 5).every(l => l.includes(s)));
-  if (!sep) return parseList(text);
-  const split = l => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === sep) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(s => s.trim()); };
-  let rows = lines.map(split);
-  if (rows[0] && /^(es|spanisch|español|front)$/i.test(rows[0][0])) rows = rows.slice(1);
-  const out = rows.filter(r => r[0] || r[1]).map(r => ({ es: str(r[0]), de: str(r[1]), type: TYPES.includes(r[2]) ? r[2] : '', example: str(r[3], 600), exampleDe: '', note: str(r[4], 600), guessed: false, include: true }));
-  return out;
+const BOM_RE = new RegExp('^' + String.fromCharCode(0xFEFF));
+const fileBase = n => str(String(n || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), 80);
+// Text einer Datei lesen: UTF-8, sonst Windows-Zeichensatz (deutsches Excel speichert CSV oft so – sonst wird aus ñ ein Fragezeichen)
+async function readText(file) {
+  const buf = await file.arrayBuffer();
+  let t = new TextDecoder('utf-8').decode(buf);
+  if (t.includes(String.fromCharCode(0xFFFD))) { try { t = new TextDecoder('windows-1252').decode(buf); } catch { } }
+  return t.replace(BOM_RE, '');
+}
+// Dateien, die keine Vocablo-Backups sind: Excel, Anki, CSV, Text
+async function importOther(file) {
+  const name = file.name || '';
+  if (/\.(apkg|colpkg)$/i.test(name)) { imp.error = 'Anki-Pakete (.apkg) kann Vocablo nicht öffnen. Exportiere in Anki stattdessen: Datei → Exportieren → „Notizen als Klartext (.txt)“ – und lade diese Datei hier.'; render(); return true; }
+  if (/\.(xls|ods|numbers)$/i.test(name)) { imp.error = 'Dieses Tabellenformat kann Vocablo nicht lesen. Speichere die Tabelle als Excel-Datei (.xlsx) oder als CSV – oder markiere die Zellen, kopiere sie und füge sie unter „Text / Liste“ ein.'; render(); return true; }
+  if (/\.xlsx$/i.test(name) || /spreadsheetml/.test(file.type || '')) {
+    let table;
+    try { table = await readXlsx(file); } catch (e) { console.error(e); imp.error = 'Die Excel-Datei konnte nicht gelesen werden. Speichere sie als CSV – oder kopiere die Zellen und füge sie unter „Text / Liste“ ein.'; render(); return true; }
+    const rows = rowsFromTable(table, {});
+    if (!rows.length) { imp.error = 'In der Tabelle wurden keine Vokabel-Paare gefunden. Erwartet: Spanisch in der ersten, Deutsch in der zweiten Spalte.'; render(); return true; }
+    setReview(rows, fileBase(name)); render(); return true;
+  }
+  return false;
+}
+/* ---------- Text, CSV, Quizlet & Anki ---------- */
+const HEAD = {
+  es: /^(es|spa|spanisch|español|espanol|spanish|fremdsprache|vokabel|vokabeln|wort|begriff|term|terms|front|vorderseite|frage|question|word|ausdruck)$/,
+  de: /^(de|deu|ger|deutsch|alemán|aleman|german|muttersprache|übersetzung|uebersetzung|bedeutung|definition|definitions|back|rückseite|antwort|answer|translation|meaning)$/,
+  type: /^(wortart|type|typ|tipo)$/,
+  example: /^(beispiel|beispielsatz|example|ejemplo|satz)$/,
+  note: /^(notiz|notizen|note|notes|hinweis|anmerkung|nota)$/
+};
+const ANKI_SEP = { tab: '\t', semicolon: ';', comma: ',', space: ' ', pipe: '|', colon: ':' };
+let htmlBox = null;
+function htmlToText(s) {
+  s = String(s || '').replace(/\[sound:[^\]]*\]/g, ' ').replace(/\{\{c\d+::(.*?)(::[^}]*)?\}\}/g, '$1');
+  if (!/<[a-z\/!]|&[#a-z0-9]+;/i.test(s)) return s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/<br\s*\/?>|<\/(div|p|li)>/gi, ', ').replace(/<[^>]*>/g, ' ');
+  if (!htmlBox) htmlBox = document.createElement('textarea');
+  htmlBox.innerHTML = s; s = htmlBox.value; // Entitäten wie &nbsp; &aacute; auflösen (textarea führt nichts aus)
+  return s.replace(/\s+/g, ' ').replace(/\s+,/g, ',').replace(/(,\s*)+/g, ', ').replace(/^[,\s]+|[,\s]+$/g, '').trim();
+}
+// CSV über den ganzen Text lesen, damit Zeilenumbrüche in "…"-Feldern (Anki, Excel) nicht stören
+function splitTable(text, sep) {
+  const out = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; continue; }
+    if (ch === '"' && !cur.trim()) { q = true; cur = ''; }
+    else if (ch === sep) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); out.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  row.push(cur); out.push(row);
+  return out.map(r => r.map(c => c.trim())).filter(r => r.some(Boolean));
+}
+function rowsFromTable(table, opt) {
+  const skip = opt.skip || new Set();
+  let t = table.map(r => r.filter((_, i) => !skip.has(i)).map(c => htmlToText(c))).filter(r => r.some(Boolean));
+  if (!t.length) return [];
+  const idx = { es: 0, de: 1, type: -1, example: -1, note: -1 };
+  let headed = false;
+  const head = (opt.columns || t[0]).map(c => normAns(c));
+  if (head.some(c => HEAD.es.test(c)) || head.some(c => HEAD.de.test(c))) {
+    for (const k of Object.keys(HEAD)) { const i = head.findIndex(c => HEAD[k].test(c)); if (i >= 0) idx[k] = i; }
+    if (idx.es === idx.de) idx.de = idx.es === 0 ? 1 : 0;
+    headed = true;
+    if (!opt.columns) t = t.slice(1);
+  }
+  const rows = t.slice(0, 3000).map(r => {
+    const used = new Set([idx.es, idx.de]);
+    let type = idx.type >= 0 ? r[idx.type] : '', example = idx.example >= 0 ? r[idx.example] : '', note = idx.note >= 0 ? r[idx.note] : '';
+    if (!headed) { // ohne Überschriften: weitere Spalten sinnvoll verteilen (Wortart erkennen, Rest als Beispiel/Notiz)
+      const rest = r.filter((c, i) => !used.has(i) && c);
+      type = rest.find(c => TYPES.includes(c)) || '';
+      const other = rest.filter(c => c !== type);
+      example = other[0] || ''; note = other.slice(1).join(' · ');
+    }
+    return { es: str(r[idx.es]), de: str(r[idx.de]), type: TYPES.includes(type) ? type : '', example: str(example, 600), exampleDe: '', note: str(note, 600), guessed: false, include: true };
+  }).filter(r => r.es || r.de);
+  return headed ? rows : orientRows(rows);
+}
+function parseTextFull(raw, nested) {
+  const text = String(raw || '').replace(BOM_RE, '').replace(/\r\n?/g, '\n');
+  const opt = { html: false, skip: new Set(), columns: null }; let sep = null, lesson = '';
+  // Anki-Kopfzeilen (#separator:tab, #html:true, #deck:…, #columns:…)
+  const lines = text.split('\n'); let start = 0;
+  while (start < lines.length && /^#[a-z ]+:/i.test(lines[start])) {
+    const [, k, v] = /^#([a-z ]+):(.*)$/i.exec(lines[start]); const key = k.trim().toLowerCase(), val = v.trim();
+    if (key === 'separator') sep = ANKI_SEP[val.toLowerCase()] || (val.length === 1 ? val : null);
+    else if (key === 'html') opt.html = /^true$/i.test(val);
+    else if (/ column$/.test(key) && +val > 0) opt.skip.add(+val - 1);
+    else if (key === 'deck') lesson = str(val.split('::').pop(), 80);
+    else if (key === 'columns') opt.columns = val;
+    start++;
+  }
+  const body = lines.slice(start).join('\n');
+  const nonEmpty = body.split('\n').filter(l => l.trim());
+  if (!nonEmpty.length) return { rows: [], lesson };
+  if (/<(br|div|span|b|i|u|p|font|img|sub|sup)\b[^>]*>/i.test(body)) opt.html = true;
+  if (!sep) {
+    const share = s => nonEmpty.filter(l => l.includes(s)).length / nonEmpty.length;
+    // Quizlet mit „Zwischen Zeilen: Semikolon“ – alles steht in einer einzigen Zeile
+    const chunks = nonEmpty.length === 1 ? body.split(';').map(s => s.trim()).filter(Boolean) : [];
+    if (!nested && chunks.length >= 2 && chunks.filter(c => /[,\t]| [-–—=] /.test(c)).length >= chunks.length * 0.8) return parseTextFull(chunks.join('\n'), true);
+    // Spalten-Trennzeichen über ganze Zeilen bestimmen ("…"-Felder dürfen Zeilenumbrüche enthalten)
+    const table = s => splitTable(body, s);
+    const plain = !/ [-–—=] |\t/.test(body);
+    if (share('\t') >= 0.6) sep = '\t';
+    else if (plain && nonEmpty.length > 1 && table(';').every(r => r.length >= 2)) sep = ';';
+    else if (plain && table(',').every(r => r.length >= 2) && !nonEmpty.some(l => /;|:\s/.test(l))) sep = ',';
+  }
+  if (opt.columns && sep) opt.columns = opt.columns.split(sep).filter((_, i) => !opt.skip.has(i));
+  else opt.columns = null;
+  if (!sep) return { rows: parseList(opt.html ? body.split('\n').map(htmlToText).join('\n') : body), lesson };
+  return { rows: rowsFromTable(splitTable(body, sep), opt), lesson };
+}
+const parseText = raw => parseTextFull(raw).rows;
+const parseCSV = parseText;
+/* ---------- Excel (.xlsx) ohne Zusatz-Bibliothek: ZIP + XML ---------- */
+async function unzip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('Keine ZIP-Datei');
+  const files = new Map(); let p = dv.getUint32(e + 16, true);
+  for (let k = 0, n = dv.getUint16(e + 10, true); k < n && dv.getUint32(p, true) === 0x02014b50; k++) {
+    const nlen = dv.getUint16(p + 28, true);
+    files.set(dec.decode(u8.subarray(p + 46, p + 46 + nlen)), { method: dv.getUint16(p + 10, true), size: dv.getUint32(p + 20, true), off: dv.getUint32(p + 42, true) });
+    p += 46 + nlen + dv.getUint16(p + 30, true) + dv.getUint16(p + 32, true);
+  }
+  return {
+    names: [...files.keys()],
+    async text(name) {
+      const f = files.get(name); if (!f) return null;
+      const s = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+      const data = u8.subarray(s, s + f.size);
+      if (f.method === 0) return dec.decode(data);
+      if (f.method !== 8 || typeof DecompressionStream !== 'function') throw new Error('Packformat nicht unterstützt');
+      return await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+    }
+  };
+}
+const xmlDoc = s => new DOMParser().parseFromString(s, 'application/xml');
+const xmlTags = (el, n) => [...el.getElementsByTagNameNS('*', n)];
+const colIndex = ref => { const m = /^([A-Z]+)/.exec(ref || ''); if (!m) return -1; let n = 0; for (const ch of m[1]) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; };
+async function readXlsx(file) {
+  const z = await unzip(await file.arrayBuffer());
+  const shared = []; const ss = await z.text('xl/sharedStrings.xml');
+  if (ss) for (const si of xmlTags(xmlDoc(ss), 'si')) shared.push(xmlTags(si, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join(''));
+  let path = '';
+  try { // erstes Tabellenblatt laut Arbeitsmappe
+    const first = xmlTags(xmlDoc(await z.text('xl/workbook.xml')), 'sheet')[0];
+    const rid = first && [...first.attributes].find(a => a.localName === 'id' && /relationships/.test(a.namespaceURI || a.name)).value;
+    const rel = xmlTags(xmlDoc(await z.text('xl/_rels/workbook.xml.rels')), 'Relationship').find(r => r.getAttribute('Id') === rid);
+    if (rel) { const tg = rel.getAttribute('Target'); path = tg.startsWith('/') ? tg.slice(1) : 'xl/' + tg.replace(/^\.\//, ''); }
+  } catch { }
+  if (!z.names.includes(path)) path = z.names.filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.replace(/\D/g, ''), 10) - parseInt(b.replace(/\D/g, ''), 10))[0];
+  if (!path) throw new Error('Kein Tabellenblatt');
+  const table = [];
+  for (const row of xmlTags(xmlDoc(await z.text(path)), 'row')) {
+    const cells = [];
+    for (const c of xmlTags(row, 'c')) {
+      let col = colIndex(c.getAttribute('r')); if (col < 0) col = cells.length;
+      const t = c.getAttribute('t'), v = xmlTags(c, 'v')[0];
+      cells[col] = t === 's' ? (v ? shared[+v.textContent] || '' : '') : t === 'inlineStr' ? xmlTags(c, 't').map(x => x.textContent).join('') : (v ? v.textContent : '');
+    }
+    table.push(Array.from(cells, x => x == null ? '' : x));
+  }
+  return table;
 }
