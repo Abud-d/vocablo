@@ -11,11 +11,13 @@ Ein Vokabeltrainer für Spanisch ↔ Deutsch, der im Browser läuft – am PC un
 - **Crash-Training** vor Tests, **Problemwörter**, Eselsbrücken-Notizen, Sonderzeichen-Leiste, Vorlesen.
 - **Lektionen teilen:** per Link oder Datei an Freunde schicken.
 - **Designs:** Azulejo, Atardecer, Neón Madrid, Cuaderno – hell und dunkel.
+- **Konten:** Anmeldung mit Google oder E-Mail, Fortschritt auf allen Geräten.
 - **Als App installieren** (Startbildschirm) und offline nutzen.
 
 ## Deine Daten
-Alles wird nur in deinem Browser gespeichert (localStorage). Es gibt kein Konto und keinen Server.
-Unter *Optionen → Backup speichern* kannst du deine Daten sichern und auf einem anderen Gerät wieder laden.
+Ohne Anmeldung wird alles nur in deinem Browser gespeichert. Mit einem kostenlosen Konto (Google oder E-Mail) wird dein Fortschritt
+in Firebase gesichert und zwischen deinen Geräten synchronisiert – jede Person kann nur ihre eigenen Daten lesen.
+Unter *Optionen → Backup speichern* kannst du jederzeit zusätzlich eine Sicherung als Datei speichern.
 
 ## Technik
 Reines HTML/CSS/JavaScript ohne Build-Werkzeuge. Texterkennung: [Tesseract.js](https://github.com/naptha/tesseract.js) (läuft lokal im Browser).
