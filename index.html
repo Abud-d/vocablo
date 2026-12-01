@@ -17,7 +17,17 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=202612012005">
+<link rel="stylesheet" href="styles.css?v=202612012058">
+<style>
+/* ---------- Ergänzungen ---------- */
+.appgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+@media (max-width:420px){.appgrid{grid-template-columns:1fr}}
+.appcard{display:flex;flex-direction:column;gap:12px;border-top:4px solid var(--c)}
+.appcard h3{display:flex;align-items:center;gap:10px}
+.appcard .mono{width:34px;height:34px;border-radius:10px;font-size:1rem}
+.appcard ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:.92rem}
+.appcard .row{margin-top:auto}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -83,15 +93,15 @@
 </nav>
 <div id="toasts" aria-live="polite"></div>
 <noscript><p style="padding:20px">Vocablo braucht JavaScript.</p></noscript>
-<script src="js/1.js?v=202612012005"></script>
-<script src="js/2.js?v=202612012005"></script>
-<script src="js/3.js?v=202612012005"></script>
-<script src="js/4.js?v=202612012005"></script>
-<script src="js/5.js?v=202612012005"></script>
-<script src="js/6.js?v=202612012005"></script>
-<script src="js/7.js?v=202612012005"></script>
-<script src="js/8.js?v=202612012005"></script>
-<script src="js/9.js?v=202612012005"></script>
+<script src="js/1.js?v=202612012058"></script>
+<script src="js/2.js?v=202612012058"></script>
+<script src="js/3.js?v=202612012058"></script>
+<script src="js/4.js?v=202612012058"></script>
+<script src="js/5.js?v=202612012058"></script>
+<script src="js/6.js?v=202612012058"></script>
+<script src="js/7.js?v=202612012058"></script>
+<script src="js/8.js?v=202612012058"></script>
+<script src="js/9.js?v=202612012058"></script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>
