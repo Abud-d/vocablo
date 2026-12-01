@@ -1,250 +1,205 @@
 'use strict';
-/* ================= Import view ================= */
-const imp = { tab: 'foto', photos: [], busy: false, ctl: null, status: '', error: '', rows: null, lesson: '', target: '', text: '', swapped: false, t0: 0, run: 0, idx: 0 };
-const photoReady = () => !(hasClaude() && AI.fn === undefined);
-function renderImport() {
+/* ================= Words view ================= */
+const wf = { q: '', deck: 'all', level: 'all', sort: 'deck' };
+const selected = new Set();
+function renderWords() {
   const v = $('#view');
-  if (imp.rows) { v.innerHTML = reviewHTML(); return; }
+  const n = allWords().length;
   v.innerHTML = `
-  <div><h1>Vokabeln importieren</h1><p class="muted" style="margin-top:6px">Aus einem Foto deines Buches, aus einer Liste oder aus einem Backup.</p></div>
-  <div class="seg" role="tablist" aria-label="Import-Art">${[['foto', 'camera', 'Foto'], ['text', 'text', 'Text / Liste'], ['datei', 'file', 'Backup-Datei']].map(([k, ic, t]) => `<button role="tab" data-act="imp-tab" data-tab="${k}" aria-pressed="${imp.tab === k}" aria-selected="${imp.tab === k}">${icon(ic)} ${t}</button>`).join('')}</div>
-  ${imp.tab === 'foto' ? photoTabHTML() : imp.tab === 'text' ? textTabHTML() : fileTabHTML()}`;
-  if (imp.busy) startBusyTicker();
-}
-function photoTabHTML() {
-  if (!photoReady()) return `<div class="busy"><div class="spinner"></div><div>Verbinde mit Claude …</div></div>`;
-  const lim = AI.fn && AI.limits && AI.limits.images;
-  const note = AI.fn ? '' : `<div class="panel"><h3>${icon('camera')} Texterkennung direkt auf deinem Gerät</h3><p class="muted" style="margin-top:6px">Beim ersten Mal werden einmalig Sprachdaten (Spanisch & Deutsch) geladen. Danach prüfst du die erkannte Liste kurz – besonders Akzente wie á, é, ñ. <b>Tipp:</b> Die Texterkennung deines Handys (Google Lens, iPhone „Live Text“) ist oft noch genauer – kopierten Text fügst du unter <a href="#import" data-act="imp-tab" data-tab="text">Text / Liste</a> ein.</p></div>`;
-  return `${note}
-  <div class="drop" id="drop">
-    <div class="bigico">${icon('camera')}</div>
-    <h3>Foto der Vokabelliste hinzufügen</h3>
-    <p class="muted small">Hierher ziehen, mit Strg+V einfügen oder auswählen. Mehrere Seiten auf einmal gehen auch.</p>
-    <div class="row" style="justify-content:center">
-      <label class="btn primary" for="ph-cam">${icon('camera')}Foto aufnehmen</label>
-      <label class="btn ghost" for="ph-file">${icon('upload')}Bilder auswählen</label>
-    </div>
-    <input type="file" id="ph-cam" accept="image/*" capture="environment" hidden>
-    <input type="file" id="ph-file" accept="${lim ? esc(lim.mediaTypes.join(',')) : 'image/*'}" multiple hidden>
+  <div class="section-head" style="margin:0"><div><h1>Wörter</h1><p class="muted" style="margin-top:6px">${plural(n, 'Vokabel', 'Vokabeln')} in ${plural(decks().length, 'Lektion', 'Lektionen')}. Tippe auf ein Wort, um es zu bearbeiten.</p></div><span class="spacer"></span>
+    <div class="row"><button class="btn ghost" data-act="new-deck">${icon('book')}Neue Lektion</button><button class="btn primary" data-act="add-word">${icon('plus')}Wort hinzufügen</button></div></div>
+  <div class="toolbar">
+    <div class="search">${icon('search')}<input class="input" type="search" id="w-q" placeholder="Suchen (Spanisch oder Deutsch) …" value="${esc(wf.q)}" aria-label="Suchen"></div>
+    <select class="input" id="w-deck" aria-label="Lektion"><option value="all">Alle Lektionen</option>${decks().map(d => `<option value="${esc(d.id)}" ${wf.deck === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>
+    <select class="input" id="w-level" aria-label="Stand">${[['all', 'Jeder Stand'], ['new', 'Neu'], ['learning', 'Am Lernen'], ['known', 'Sitzt'], ['problem', 'Problemwörter'], ['due', 'Fällig']].map(([k, t]) => `<option value="${k}" ${wf.level === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    <select class="input" id="w-sort" aria-label="Sortierung">${[['deck', 'Buch-Reihenfolge'], ['az', 'A–Z (Spanisch)'], ['weak', 'Schwächste zuerst'], ['recent', 'Zuletzt hinzugefügt']].map(([k, t]) => `<option value="${k}" ${wf.sort === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
   </div>
-  ${imp.photos.length ? `<div class="thumbs">${imp.photos.map((p, i) => `<div class="thumb"><img src="${p.url}" alt="Foto ${i + 1}"><button data-act="ph-remove" data-i="${i}" aria-label="Foto entfernen">${icon('x')}</button></div>`).join('')}</div>` : ''}
-  ${imp.error ? `<div class="fb bad"><div class="fb-head">${icon('x')}Das hat nicht geklappt</div><p>${esc(imp.error)}</p></div>` : ''}
-  ${imp.busy ? `<div class="busy"><div class="spinner"></div><div style="flex:1"><b id="busy-text">${esc(imp.status)}</b><div class="muted small">${AI.fn ? 'Claude braucht meist 10–60 Sekunden pro Foto.' : 'Das dauert je nach Gerät 10–60 Sekunden pro Foto.'}</div></div><button class="btn ghost sm" data-act="imp-stop">${icon('stop')}Stopp</button></div>`
-      : `<div class="row"><button class="btn blue big" data-act="imp-run" ${imp.photos.length ? '' : 'disabled'}>${icon('spark')}Vokabeln erkennen${imp.photos.length ? ` (${imp.photos.length})` : ''}</button></div>`}
-  <div class="tips">
-    <div><b>Gerade & hell</b>Fotografiere die Seite von oben, ohne Schatten und Spiegelung.</div>
-    <div><b>Ganze Liste im Bild</b>Lieber zwei Fotos als eine abgeschnittene Spalte.</div>
-    <div><b>Du hast das letzte Wort</b>Vor dem Speichern siehst du alles in einer Liste und kannst korrigieren.</div>
-  </div>`;
+  <div id="wlist-wrap"></div>
+  <div id="bulk-wrap"></div>`;
+  renderWordList();
 }
-function textTabHTML() {
-  return `<div class="panel formgrid">
-    <div class="field"><label for="imp-text">Eine Vokabel pro Zeile</label>
-    <textarea class="input" id="imp-text" rows="10" placeholder="el perro - der Hund&#10;la casa = das Haus&#10;hablar; sprechen&#10;comer	essen">${esc(imp.text)}</textarea></div>
-    <p class="muted small">Trennzeichen: Bindestrich, =, Semikolon, Doppelpunkt oder Tab. Spanisch links, Deutsch rechts – wenn es andersherum ist, tauscht Vocablo automatisch.</p>
-    <div class="row"><button class="btn blue" data-act="text-parse">${icon('list')}Liste prüfen</button>
-    ${AI.fn ? `<button class="btn ghost" data-act="text-ai">${icon('spark')}Unordentlichen Text mit Claude aufbereiten</button>` : ''}</div>
-    ${imp.error ? `<div class="fb bad"><p>${esc(imp.error)}</p></div>` : ''}
-    ${imp.busy ? `<div class="busy"><div class="spinner"></div><div style="flex:1"><b id="busy-text">${esc(imp.status)}</b></div><button class="btn ghost sm" data-act="imp-stop">${icon('stop')}Stopp</button></div>` : ''}
-  </div>`;
+function filteredWords() {
+  const q = deacc(normAns(wf.q)); const now = Date.now();
+  let list = allWords(wf.deck === 'all' ? null : [wf.deck]);
+  if (q) list = list.filter(([w]) => deacc(normAns(w.es + ' ' + w.de + ' ' + w.note + ' ' + w.example)).includes(q));
+  if (wf.level === 'problem') list = list.filter(([w]) => isProblem(w));
+  else if (wf.level === 'due') list = list.filter(([w]) => dirsFor(S.meta.settings.direction).some(dd => isDue(w.srs[dd], now)));
+  else if (wf.level !== 'all') list = list.filter(([w]) => wordLevel(w) === wf.level);
+  if (wf.sort === 'az') list.sort((a, b) => stripArt(normAns(a[0].es)).localeCompare(stripArt(normAns(b[0].es)), 'es'));
+  else if (wf.sort === 'weak') list.sort((a, b) => wordBox(a[0]) - wordBox(b[0]) || (b[0].srs.de2es.wrong + b[0].srs.es2de.wrong) - (a[0].srs.de2es.wrong + a[0].srs.es2de.wrong));
+  else if (wf.sort === 'recent') list.sort((a, b) => b[0].created - a[0].created);
+  return list;
 }
-function fileTabHTML() {
-  return `<div class="panel formgrid">
-    <h2>Backup, geteilte Lektion oder Tabelle laden</h2>
-    <p class="muted">Ein Vocablo-Backup (.json) stellt Lektionen samt Lernstand wieder her. Eine geteilte Lektion von Freunden (vocablo-lektion-….json) oder eine CSV-Datei (z. B. aus Excel oder Anki: Spanisch;Deutsch) wird als neue Lektion importiert.</p>
-    <div class="row"><label class="btn blue" for="imp-file">${icon('upload')}Datei auswählen</label><input type="file" id="imp-file" accept=".json,.csv,.txt,.tsv,application/json,text/csv,text/plain" hidden></div>
-    ${imp.error ? `<div class="fb bad"><p>${esc(imp.error)}</p></div>` : ''}
-  </div>`;
+function lvlHTML(w) {
+  const b = wordBox(w); const on = Math.min(5, b); const col = b >= KNOWN_BOX ? 'var(--mint)' : b >= 2 ? 'var(--saffron)' : 'var(--coral)';
+  const label = wordLevel(w) === 'new' ? 'Neu' : b >= KNOWN_BOX ? 'Sitzt' : 'Am Lernen';
+  return `<span class="lvl" style="--c:${col}" title="${label} (Fach ${b})" aria-label="${label}">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= on ? 'on' : ''}"></i>`).join('')}</span>`;
 }
-let busyTicker = null;
-function startBusyTicker() {
-  clearInterval(busyTicker);
-  busyTicker = setInterval(() => {
-    const el = $('#busy-text'); if (!el || !imp.busy) { clearInterval(busyTicker); return; }
-    el.textContent = imp.status + ' · ' + Math.round((Date.now() - imp.t0) / 1000) + ' s';
-  }, 1000);
+function renderWordList() {
+  const wrap = $('#wlist-wrap'); if (!wrap) return;
+  const list = filteredWords();
+  for (const id of [...selected]) if (!findWord(id)[0]) selected.delete(id);
+  if (!list.length) {
+    wrap.innerHTML = `<div class="wlist"><div class="empty-list">${allWords().length ? 'Keine Treffer. Ändere Suche oder Filter.' : `Noch keine Vokabeln.<div class="row" style="justify-content:center;margin-top:14px"><a class="btn primary" href="#import">${icon('camera')}Foto importieren</a><button class="btn ghost" data-act="add-word">${icon('plus')}Wort hinzufügen</button></div>`}</div></div>`;
+  } else {
+    const shown = list.slice(0, 600);
+    wrap.innerHTML = `<ul class="wlist">${shown.map(([w, d]) => `<li class="wrow">
+      <input type="checkbox" data-sel="${esc(w.id)}" ${selected.has(w.id) ? 'checked' : ''} aria-label="${esc(w.es)} auswählen">
+      <div class="wmain"><div class="wes">${Speech.available() ? `<button class="icon-btn" data-act="say" data-text="${esc(w.es)}" aria-label="Vorlesen" style="width:30px;height:30px">${icon('speaker')}</button>` : ''}<span lang="es">${esc(w.es)}</span></div><div class="wde">${esc(w.de)}</div></div>
+      <div class="wmeta">${w.type ? `<span class="chip" style="--c:var(--muted)">${esc(w.type)}</span>` : ''}${wf.deck === 'all' && decks().length > 1 ? `<span class="chip" style="--c:${d.color}"><span class="sw"></span>${esc(d.name)}</span>` : ''}${isProblem(w) ? `<span class="chip" style="--c:var(--coral)">Problem</span>` : ''}</div>
+      ${lvlHTML(w)}
+      <button class="icon-btn edit" data-act="edit-word" data-id="${esc(w.id)}" aria-label="${esc(w.es)} bearbeiten">${icon('edit')}</button>
+    </li>`).join('')}</ul>${list.length > shown.length ? `<p class="muted small" style="margin-top:8px">${list.length - shown.length} weitere – nutze die Suche, um sie zu finden.</p>` : ''}`;
+  }
+  renderBulk();
 }
-const ACCEPT_DEFAULT = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-async function addPhotos(files) {
-  const imgs = [...files].filter(f => f && (/^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name || '')));
-  if (!imgs.length) { toast('Das ist kein Bild. Wähle ein Foto (JPG oder PNG).', 'warn'); return; }
-  const ok = (AI.limits && AI.limits.images && AI.limits.images.mediaTypes) || ACCEPT_DEFAULT;
-  for (const f of imgs.slice(0, 12)) {
-    let blob = f;
-    if (!ok.includes(f.type)) {
-      try { blob = await toJpeg(f); } catch { toast(`„${f.name || 'Bild'}“ kann nicht gelesen werden. Speichere es als JPG oder mach einen Screenshot.`, 'warn'); continue; }
+function renderBulk() {
+  const b = $('#bulk-wrap'); if (!b) return;
+  if (!selected.size) { b.innerHTML = ''; return; }
+  b.innerHTML = `<div class="bulk"><b>${selected.size} ausgewählt</b><button class="btn sm" data-act="sel-all">Alle sichtbaren</button><button class="btn sm" data-act="sel-none">Keine</button><span class="spacer"></span>
+    <select id="bulk-move" aria-label="Verschieben nach"><option value="">Verschieben nach …</option>${decks().map(d => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join('')}</select>
+    <button class="btn sm" data-act="bulk-reset">${icon('refresh')}Fortschritt zurücksetzen</button>
+    <button class="btn danger sm" data-act="bulk-delete">${icon('trash')}Löschen</button></div>`;
+}
+function deleteWords(ids) {
+  const removed = [];
+  for (const id of ids) { const [w, d] = findWord(id); if (!w) continue; const idx = d.words.indexOf(w); d.words.splice(idx, 1); removed.push({ w, deckId: d.id, idx }); touchDeck(d.id); selected.delete(id); }
+  if (!removed.length) return;
+  refresh();
+  toast(removed.length === 1 ? `„${removed[0].w.es}“ gelöscht` : `${removed.length} Vokabeln gelöscht`, 'info', {
+    label: 'Rückgängig', run: () => {
+      for (const r of removed.slice().reverse()) { const d = S.decks[r.deckId] || newDeck('Wiederhergestellt'); d.words.splice(Math.min(r.idx, d.words.length), 0, r.w); touchDeck(d.id); }
+      refresh(); toast('Wiederhergestellt', 'ok');
     }
-    imp.photos.push({ blob, url: URL.createObjectURL(blob) });
-  }
-  imp.error = '';
-  render();
-}
-async function toJpeg(file) {
-  const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('toBlob')), 'image/jpeg', 0.9));
-}
-const EXTRACT_PROMPT = `Du bekommst Foto(s) einer Seite aus einem Spanisch-Lehrbuch oder Vokabelheft für deutschsprachige Lernende.
-Aufgabe: Lies ALLE Vokabeln vollständig und exakt ab, in der Reihenfolge wie im Buch.
-Regeln:
-- "es": der spanische Ausdruck genau wie gedruckt, mit allen Akzenten (á é í ó ú ü ñ) und ¿ ¡. Bei Nomen den bestimmten Artikel voranstellen (el/la/los/las), wenn er im Buch steht oder sich aus der Angabe (m/f) eindeutig ergibt.
-- "de": die deutsche Bedeutung. Mehrere Bedeutungen mit ", " trennen. Fehlt die deutsche Bedeutung auf der Seite, übersetze selbst und setze "guessed": true.
-- "type": genau eines von "Nomen", "Verb", "Adjektiv", "Adverb", "Ausdruck", "Sonstiges".
-- "example": spanischer Beispielsatz nur, wenn er auf der Seite steht, sonst "". "exampleDe": seine deutsche Übersetzung, wenn vorhanden, sonst "".
-- "note": kurze Zusatzangaben aus dem Buch (z. B. unregelmäßig, Plural, o→ue), sonst "".
-- Lautschrift, Seitenzahlen, Überschriften und Übungsanweisungen weglassen. Nichts erfinden, was nicht auf den Bildern steht.
-- "lesson": Name der Lektion/Unidad, wenn auf der Seite erkennbar, sonst "".
-Antworte nur mit JSON in genau dieser Form:
-{"lesson":"Unidad 3","words":[{"es":"el perro","de":"der Hund","type":"Nomen","example":"","exampleDe":"","note":"","guessed":false}]}`;
-function cleanRow(r) {
-  if (!r || typeof r !== 'object') return null;
-  const row = { es: str(r.es), de: str(r.de), type: TYPES.includes(r.type) ? r.type : '', example: str(r.example, 600), exampleDe: str(r.exampleDe, 600), note: str(r.note, 600), guessed: !!r.guessed, include: true };
-  return row.es || row.de ? row : null;
-}
-async function runExtract() {
-  if (!AI.fn || imp.busy || !imp.photos.length) return;
-  const max = Math.max(1, (AI.limits && AI.limits.images && AI.limits.images.maxCount) || 1);
-  const batches = []; for (let i = 0; i < imp.photos.length; i += max) batches.push(imp.photos.slice(i, i + max).map(p => p.blob));
-  imp.busy = true; imp.error = ''; imp.t0 = Date.now(); imp.ctl = new AbortController();
-  const rows = []; let lesson = '';
-  try {
-    for (let i = 0; i < batches.length; i++) {
-      imp.status = batches.length > 1 ? `Claude liest Teil ${i + 1} von ${batches.length} …` : 'Claude liest deine Seite …';
-      render();
-      const res = await AI.fn.json(EXTRACT_PROMPT, { images: batches[i], signal: imp.ctl.signal });
-      const arr = Array.isArray(res) ? res : (res && Array.isArray(res.words) ? res.words : []);
-      if (!lesson && res && typeof res.lesson === 'string') lesson = str(res.lesson, 80);
-      rows.push(...arr.map(cleanRow).filter(Boolean));
-    }
-    if (!rows.length) { imp.error = 'Auf dem Foto wurden keine Vokabeln gefunden. Ist die Liste gut lesbar und ganz im Bild?'; }
-    else { setReview(rows, lesson); imp.photos.forEach(p => URL.revokeObjectURL(p.url)); imp.photos = []; }
-  } catch (e) {
-    const m = aiError(e); if (m) imp.error = m;
-    if (rows.length) { setReview(rows, lesson); toast('Nur ein Teil wurde erkannt. Prüf die Liste.', 'warn'); }
-  } finally { imp.busy = false; imp.ctl = null; if (current === 'import') render(); }
-}
-async function runTextAI() {
-  const ta = $('#imp-text'); imp.text = ta ? ta.value : imp.text;
-  if (!imp.text.trim()) { toast('Füge zuerst Text ein.', 'warn'); return; }
-  if (!AI.fn || imp.busy) return;
-  imp.busy = true; imp.error = ''; imp.t0 = Date.now(); imp.ctl = new AbortController(); imp.status = 'Claude ordnet deine Liste …'; render();
-  try {
-    const res = await AI.fn.json(EXTRACT_PROMPT.replace('Du bekommst Foto(s) einer Seite', 'Du bekommst kopierten Text einer Seite').replace('auf den Bildern', 'im Text') + '\n\nText:\n' + imp.text.slice(0, 20000), { signal: imp.ctl.signal });
-    const arr = Array.isArray(res) ? res : (res && Array.isArray(res.words) ? res.words : []);
-    const rows = arr.map(cleanRow).filter(Boolean);
-    if (rows.length) setReview(rows, res && typeof res.lesson === 'string' ? str(res.lesson, 80) : ''); else imp.error = 'Im Text wurden keine Vokabeln gefunden.';
-  } catch (e) { const m = aiError(e); if (m) imp.error = m; }
-  finally { imp.busy = false; imp.ctl = null; if (current === 'import') render(); }
-}
-const DE_HINT = /^(der|die|das|ein|eine|sich|zu)\s|(ung|keit|heit|chen|en)$/i;
-const ES_HINT = /^(el|la|los|las|un|una)\s|[ñáéíóú¿¡]|(ción|dad|ar|er|ir|o|a)$/i;
-function splitLine(line) {
-  for (const sep of ['\t', ' = ', '=', ' – ', ' — ', ' - ', ';', ' : ', ':', ' -', '- ']) {
-    const i = line.indexOf(sep);
-    if (i > 0 && i < line.length - sep.length) return [line.slice(0, i), line.slice(i + sep.length)];
-  }
-  const m = line.match(/^(.+?)\s{2,}(.+)$/); return m ? [m[1], m[2]] : null;
-}
-function orientRows(rows) {
-  let deLeft = 0, esLeft = 0;
-  for (const r of rows) { if (!r.de) continue; if (DE_HINT.test(r.es) && ES_HINT.test(r.de)) deLeft++; if (ES_HINT.test(r.es) && DE_HINT.test(r.de)) esLeft++; }
-  if (deLeft > esLeft) for (const r of rows) if (r.de) [r.es, r.de] = [r.de, r.es];
-  return rows;
-}
-function parseList(text) {
-  const rows = [];
-  for (let line of String(text).split(/\r?\n/)) {
-    line = line.replace(/^\s*(\d+[.)]|[-•*·])\s+/, '').trim();
-    if (!line) continue;
-    const parts = splitLine(line);
-    if (!parts || !parts[0].trim() || !parts[1].trim()) continue;
-    rows.push({ es: str(parts[0]), de: str(parts[1]), type: '', example: '', exampleDe: '', note: '', guessed: false, include: true });
-  }
-  return orientRows(rows);
-}
-function setReview(rows, lesson) {
-  for (const r of rows) { const d = dupOf(r.es); r.dup = d ? d[1].name : ''; if (d) r.include = false; }
-  imp.rows = rows; imp.lesson = lesson || '';
-  const match = lesson && decks().find(d => normAns(d.name) === normAns(lesson));
-  imp.target = match ? match.id : '__new';
-}
-function reviewHTML() {
-  const rows = imp.rows, n = rows.filter(r => r.include).length;
-  return `<div class="section-head" style="margin:0"><div><h1>Prüfen & übernehmen</h1><p class="muted" style="margin-top:6px">${plural(rows.length, 'Vokabel', 'Vokabeln')} erkannt. Korrigiere direkt in der Tabelle, entferne Häkchen bei allem, was nicht rein soll.</p></div></div>
-  <div class="panel optgrid" style="align-items:end">
-    <div class="field"><label for="rv-target">In Lektion</label><select class="input" id="rv-target">${decks().map(d => `<option value="${esc(d.id)}" ${imp.target === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}<option value="__new" ${imp.target === '__new' ? 'selected' : ''}>+ Neue Lektion</option></select></div>
-    <div class="field" ${imp.target === '__new' ? '' : 'hidden'} id="rv-name-wrap"><label for="rv-name">Name der neuen Lektion</label><input class="input" id="rv-name" value="${esc(imp.lesson)}" placeholder="z. B. Unidad 3"></div>
-  </div>
-  <div class="row"><button class="btn ghost sm" data-act="rv-swap">${icon('refresh')}Spalten tauschen</button><button class="btn ghost sm" data-act="rv-all">Alle anhaken</button><button class="btn ghost sm" data-act="rv-none">Keine</button>${rows.some(r => r.dup) ? `<span class="muted small">Bereits vorhandene Wörter sind abgewählt.</span>` : ''}</div>
-  <div class="rtable-wrap"><table class="rtable"><thead><tr><th style="width:36px"></th><th>Spanisch</th><th>Deutsch</th><th style="width:130px">Wortart</th><th>Beispiel / Notiz</th></tr></thead><tbody>
-  ${rows.map((r, i) => `<tr class="${r.include ? '' : 'off'}" data-row="${i}">
-    <td><input type="checkbox" data-rv="${i}" ${r.include ? 'checked' : ''} aria-label="Übernehmen" style="width:18px;height:18px;accent-color:var(--cobalt)"></td>
-    <td><input class="input" data-rf="es" data-i="${i}" value="${esc(r.es)}" lang="es" aria-label="Spanisch">${r.dup ? `<span class="flag dup">schon in „${esc(r.dup)}“</span>` : ''}${r.low && !r.dup ? `<span class="flag low">${r.de ? 'bitte prüfen' : 'nicht getrennt – bitte aufteilen'}</span>` : ''}</td>
-    <td><input class="input" data-rf="de" data-i="${i}" value="${esc(r.de)}" aria-label="Deutsch">${r.guessed ? `<span class="flag guess">von Claude übersetzt</span>` : ''}</td>
-    <td><select class="input" data-rf="type" data-i="${i}" aria-label="Wortart"><option value="">–</option>${TYPES.map(t => `<option ${r.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
-    <td><input class="input" data-rf="example" data-i="${i}" value="${esc(r.example || r.note)}" lang="es" aria-label="Beispiel oder Notiz"></td></tr>`).join('')}
-  </tbody></table></div>
-  <div class="startbar"><button class="btn ghost" data-act="rv-cancel">Verwerfen</button><button class="btn primary big" data-act="rv-save" id="rv-save" ${n ? '' : 'disabled'}>${icon('check')}${plural(n, 'Vokabel', 'Vokabeln')} übernehmen</button></div>`;
-}
-function saveReview() {
-  const rows = imp.rows.filter(r => r.include && (r.es.trim() || r.de.trim()));
-  if (!rows.length) return;
-  let deckId = imp.target;
-  if (deckId === '__new' || !S.decks[deckId]) { const nm = ($('#rv-name') && $('#rv-name').value.trim()) || imp.lesson || ('Import ' + new Date().toLocaleDateString('de-DE')); deckId = newDeck(str(nm, 80)).id; }
-  const d = S.decks[deckId];
-  const added = rows.map(r => sanitizeWord({ id: uid(), es: r.es, de: r.de, type: r.type, example: r.note && r.example === r.note ? '' : r.example, exampleDe: r.exampleDe, note: r.note }));
-  d.words.push(...added); touchDeck(deckId);
-  imp.rows = null; imp.text = ''; imp.lesson = '';
-  learnCfg.decks = [deckId]; learnCfg.kind = 'normal';
-  toast(`${plural(added.length, 'Vokabel', 'Vokabeln')} in „${d.name}“ übernommen`, 'ok', {
-    label: 'Rückgängig', run: () => { const ids = new Set(added.map(w => w.id)); const dd = S.decks[deckId]; if (dd) { dd.words = dd.words.filter(w => !ids.has(w.id)); touchDeck(deckId); } refresh(); toast('Import rückgängig gemacht'); }
   });
-  go('start');
 }
-async function importFile(file) {
-  imp.error = '';
-  let text = '';
-  try { text = await file.text(); } catch { imp.error = 'Die Datei konnte nicht gelesen werden.'; render(); return; }
-  if (/\.json$/i.test(file.name) || /^\s*\{/.test(text)) {
-    let data; try { data = JSON.parse(text); } catch { imp.error = 'Das ist keine gültige Backup-Datei (JSON fehlerhaft).'; render(); return; }
-    if (data && data.type === 'deck' && data.deck && Array.isArray(data.deck.words)) {
-      const rows = data.deck.words.slice(0, 3000).map(cleanRow).filter(Boolean);
-      if (!rows.length) { imp.error = 'Diese Lektion enthält keine Wörter.'; render(); return; }
-      setReview(rows, str(data.deck.name, 80) || 'Geteilte Lektion'); render(); return;
-    }
-    if (!data || typeof data !== 'object' || !data.decks || typeof data.decks !== 'object') { imp.error = 'In dieser Datei wurden keine Vocablo-Lektionen gefunden.'; render(); return; }
-    const inc = migrate(data);
-    const nDecks = Object.keys(inc.decks).length, nWords = Object.values(inc.decks).reduce((a, d) => a + d.words.length, 0);
-    const choice = allWords().length ? await choiceBox({
-      title: 'Backup laden',
-      text: `Das Backup enthält ${plural(nDecks, 'Lektion', 'Lektionen')} mit ${plural(nWords, 'Wort', 'Wörtern')}. „Zusammenführen“ ergänzt deine Lektionen (bei gleichen gewinnt der neuere Stand). „Ersetzen“ löscht deinen aktuellen Stand und lädt nur das Backup.`,
-      buttons: [{ id: 'merge', label: 'Zusammenführen', cls: 'blue' }, { id: 'replace', label: 'Ersetzen', cls: 'danger' }]
-    }) : 'replace';
-    if (!choice) return;
-    if (choice === 'merge') {
-      for (const d of Object.values(inc.decks)) { const loc = S.decks[d.id]; if (!loc || d.updated > loc.updated) { S.decks[d.id] = { ...d, updated: Date.now(), synced: false }; if (!S.meta.order.includes(d.id)) S.meta.order.push(d.id); delete S.tombs['deck-' + d.id]; touchDeck(d.id); } }
-      S.meta.stats = mergeStats(S.meta.stats, inc.meta.stats); touchMeta();
+function resetProgress(ids) { for (const id of ids) { const [w, d] = findWord(id); if (!w) continue; w.srs = { de2es: sanitizeCard(), es2de: sanitizeCard() }; touchDeck(d.id); } }
+
+/* ================= Word form ================= */
+function deckOptions(sel) { return decks().map(d => `<option value="${esc(d.id)}" ${sel === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('') + `<option value="__new">+ Neue Lektion …</option>`; }
+function openWordForm(wordId, presetDeck) {
+  const [w, d] = wordId ? findWord(wordId) : [null, null];
+  if (wordId && !w) return;
+  const deckSel = d ? d.id : (presetDeck || (wf.deck !== 'all' ? wf.deck : (decks()[0] && decks()[0].id)) || '__new');
+  const bd = openModal(`
+    <h2>${w ? 'Vokabel bearbeiten' : 'Vokabel hinzufügen'}</h2>
+    <form id="word-form" class="formgrid">
+      <div class="optgrid" style="gap:12px">
+        <div class="field"><label for="f-es">Spanisch</label><input class="input" id="f-es" lang="es" value="${esc(w ? w.es : '')}" placeholder="z. B. el perro" autocomplete="off" spellcheck="false" required></div>
+        <div class="field"><label for="f-de">Deutsch</label><input class="input" id="f-de" value="${esc(w ? w.de : '')}" placeholder="z. B. der Hund" autocomplete="off"></div>
+      </div>
+      <div class="keys" aria-label="Sonderzeichen">${['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'].map(ch => `<button type="button" data-act="ins-form" data-ch="${ch}" tabindex="-1">${ch}</button>`).join('')}</div>
+      <div id="dup-slot"></div>
+      <div class="optgrid" style="gap:12px">
+        <div class="field"><label for="f-type">Wortart</label><select class="input" id="f-type"><option value="">–</option>${TYPES.map(t => `<option ${w && w.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="field"><label for="f-deck">Lektion</label><select class="input" id="f-deck">${deckOptions(deckSel)}</select></div>
+      </div>
+      <div class="field" id="f-newdeck-wrap" ${deckSel === '__new' ? '' : 'hidden'}><label for="f-newdeck">Name der neuen Lektion</label><input class="input" id="f-newdeck" placeholder="z. B. Unidad 2"></div>
+      <div class="field"><label for="f-ex">Beispielsatz (Spanisch)</label><input class="input" id="f-ex" lang="es" value="${esc(w ? w.example : '')}" autocomplete="off"></div>
+      <div class="field"><label for="f-exde">Beispielsatz (Deutsch)</label><input class="input" id="f-exde" value="${esc(w ? w.exampleDe : '')}" autocomplete="off"></div>
+      <div class="field"><label for="f-note">Notiz / Eselsbrücke</label><input class="input" id="f-note" value="${esc(w ? w.note : '')}" placeholder="z. B. unregelmäßig, Plural …" autocomplete="off"></div>
+      <p class="muted small" id="ai-status" role="status"></p>
+      <div class="modal-actions" style="justify-content:space-between">
+        <div class="row">${AI.fn ? `<button type="button" class="btn ghost sm" data-act="ai-fill">${icon('spark')}Mit Claude ergänzen</button>` : ''}
+          ${w ? `<button type="button" class="btn ghost sm" data-act="form-reset">${icon('refresh')}Fortschritt zurücksetzen</button><button type="button" class="btn ghost sm" data-act="form-delete" style="color:var(--coral)">${icon('trash')}Löschen</button>` : ''}</div>
+        <div class="row"><button type="button" class="btn ghost" data-act="modal-close">Abbrechen</button>
+          ${w ? '' : `<button type="submit" class="btn ghost" data-more="1">Speichern & nächstes</button>`}
+          <button type="submit" class="btn primary">${icon('check')}Speichern</button></div>
+      </div>
+    </form>`);
+  bd._wordId = wordId || null;
+  const form = bd.querySelector('#word-form');
+  const upDup = () => {
+    const dd = dupOf(bd.querySelector('#f-es').value, wordId);
+    bd.querySelector('#dup-slot').innerHTML = dd ? `<div class="dupwarn">Gibt es schon in „${esc(dd[1].name)}“: <b>${esc(dd[0].es)}</b> = ${esc(dd[0].de)}</div>` : '';
+  };
+  bd.querySelector('#f-es').addEventListener('input', upDup); upDup();
+  bd.querySelector('#f-deck').addEventListener('change', e => { bd.querySelector('#f-newdeck-wrap').hidden = e.target.value !== '__new'; });
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const more = e.submitter && e.submitter.dataset.more === '1';
+    const val = id => bd.querySelector(id).value.trim();
+    const es = val('#f-es'), de = val('#f-de');
+    if (!es && !de) { toast('Bitte mindestens Spanisch oder Deutsch eintragen.', 'warn'); bd.querySelector('#f-es').focus(); return; }
+    let deckId = val('#f-deck');
+    if (deckId === '__new' || !S.decks[deckId]) deckId = newDeck(val('#f-newdeck') || 'Meine Vokabeln').id;
+    const data = { es, de, type: val('#f-type'), example: val('#f-ex'), exampleDe: val('#f-exde'), note: val('#f-note') };
+    if (w) {
+      const [cw, cd] = findWord(wordId);
+      if (!cw) { closeModal(bd); return; }
+      Object.assign(cw, sanitizeWord({ ...cw, ...data, updated: Date.now() }));
+      if (cd.id !== deckId) { cd.words.splice(cd.words.indexOf(cw), 1); touchDeck(cd.id); S.decks[deckId].words.push(cw); }
+      touchDeck(deckId);
+      closeModal(bd, true); toast('Gespeichert', 'ok');
+      if (sess && current === 'lernen') renderSession(); else refresh();
     } else {
-      for (const id of Object.keys(S.decks)) if (!inc.decks[id]) Cloud.markRemoved('deck-' + id);
-      S.decks = {}; for (const d of Object.values(inc.decks)) { S.decks[d.id] = { ...d, updated: Date.now(), synced: false }; delete S.tombs['deck-' + d.id]; touchDeck(d.id); }
-      S.meta.order = inc.meta.order.filter(id => S.decks[id]); S.meta.settings = inc.meta.settings; S.meta.stats = mergeStats(inc.meta.stats, {}); touchMeta();
+      S.decks[deckId].words.push(sanitizeWord({ ...data, id: uid() })); touchDeck(deckId);
+      toast(`„${es || de}“ hinzugefügt`, 'ok');
+      if (more) {
+        ['#f-es', '#f-de', '#f-ex', '#f-exde', '#f-note'].forEach(id => bd.querySelector(id).value = '');
+        bd.querySelector('#f-deck').innerHTML = deckOptions(deckId); bd.querySelector('#f-newdeck-wrap').hidden = true;
+        upDup(); bd.querySelector('#f-es').focus();
+        refreshBehind();
+      } else { closeModal(bd, true); refresh(); }
     }
-    saveLocal(); toast('Backup geladen', 'ok'); go('start'); return;
-  }
-  const rows = parseCSV(text);
-  if (!rows.length) { imp.error = 'In der Datei wurden keine Vokabel-Paare gefunden. Erwartet: eine Zeile pro Vokabel, Spanisch;Deutsch.'; render(); return; }
-  setReview(rows, file.name.replace(/\.[^.]+$/, '')); render();
+  });
 }
-function parseCSV(text) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim());
-  if (!lines.length) return [];
-  const sep = ['\t', ';', ','].find(s => lines.slice(0, 5).every(l => l.includes(s)));
-  if (!sep) return parseList(text);
-  const split = l => { const out = []; let cur = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { cur += '"'; i++; } else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === sep) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out.map(s => s.trim()); };
-  let rows = lines.map(split);
-  if (rows[0] && /^(es|spanisch|español|front)$/i.test(rows[0][0])) rows = rows.slice(1);
-  const out = rows.filter(r => r[0] || r[1]).map(r => ({ es: str(r[0]), de: str(r[1]), type: TYPES.includes(r[2]) ? r[2] : '', example: str(r[3], 600), exampleDe: '', note: str(r[4], 600), guessed: false, include: true }));
-  return out;
+function refreshBehind() { const m = modals.splice(0); refresh(); modals.push(...m); }
+async function aiFill(bd) {
+  if (!AI.fn) return;
+  const g = id => bd.querySelector(id);
+  const es = g('#f-es').value.trim(), de = g('#f-de').value.trim();
+  if (!es && !de) { toast('Trag zuerst Spanisch oder Deutsch ein.', 'warn'); return; }
+  const st = g('#ai-status'); st.textContent = 'Claude denkt nach …';
+  const btn = bd.querySelector('[data-act=ai-fill]'); if (btn) btn.disabled = true;
+  try {
+    const r = await AI.fn.json(`Ergänze eine Spanisch-Vokabel für einen deutschsprachigen Lernenden (Niveau A1–B1).
+Gegeben: Spanisch = "${es.replace(/"/g, "'")}", Deutsch = "${de.replace(/"/g, "'")}" (eines davon kann leer sein).
+Regeln: Bei Nomen den bestimmten Artikel (el/la) im Spanischen und (der/die/das) im Deutschen. Korrigiere nur offensichtliche Tippfehler und fehlende Akzente. Beispielsatz kurz und einfach.
+Antworte nur mit JSON: {"es":"…","de":"…","type":"Nomen|Verb|Adjektiv|Adverb|Ausdruck|Sonstiges","example":"spanischer Beispielsatz","exampleDe":"deutsche Übersetzung","note":"kurzer Hinweis, z. B. unregelmäßig oder Plural, sonst leer"}`, { modelTier: 'quick' });
+    if (!bd.isConnected) return;
+    if (r && typeof r === 'object') {
+      const set = (id, v, force) => { const el = g(id); if (v && (force || !el.value.trim())) el.value = str(v); };
+      set('#f-es', r.es, false); set('#f-de', r.de, false); set('#f-ex', r.example); set('#f-exde', r.exampleDe); set('#f-note', r.note);
+      if (TYPES.includes(r.type) && !g('#f-type').value) g('#f-type').value = r.type;
+      if (r.es && normAns(r.es) !== normAns(g('#f-es').value)) st.textContent = `Vorschlag von Claude: „${str(r.es)}“ – übernimm ihn bei Bedarf.`;
+      else st.textContent = 'Ergänzt. Prüf kurz, ob alles stimmt.';
+      g('#f-es').dispatchEvent(new Event('input'));
+    }
+  } catch (e) { if (bd.isConnected) st.textContent = aiError(e) || ''; }
+  finally { if (btn && btn.isConnected) btn.disabled = false; }
+}
+
+/* ================= Deck dialogs ================= */
+function openDeckForm(deckId) {
+  const d = deckId ? S.decks[deckId] : null;
+  let color = d ? d.color : COLORS[decks().length % COLORS.length];
+  const bd = openModal(`<h2>${d ? 'Lektion bearbeiten' : 'Neue Lektion'}</h2>
+    <form id="deck-form" class="formgrid">
+      <div class="field"><label for="d-name">Name</label><input class="input" id="d-name" value="${esc(d ? d.name : '')}" placeholder="z. B. Unidad 3 – La comida" required autocomplete="off"></div>
+      <div class="field"><span class="label">Farbe</span><div class="colors">${COLORS.map(c => `<button type="button" style="--c:${c}" data-color="${c}" aria-pressed="${c === color}" aria-label="Farbe ${c}"></button>`).join('')}</div></div>
+      ${d ? `<p class="muted small">${plural(d.words.length, 'Wort', 'Wörter')} in dieser Lektion.</p>` : ''}
+      <div class="modal-actions" style="justify-content:space-between"><div class="row">${d ? `<button type="button" class="btn ghost sm" data-act="deck-share" data-id="${esc(d.id)}">${icon('share')}Teilen</button><button type="button" class="btn ghost sm" data-act="deck-reset">${icon('refresh')}Fortschritt zurücksetzen</button><button type="button" class="btn ghost sm" data-act="deck-delete" style="color:var(--coral)">${icon('trash')}Lektion löschen</button>` : ''}</div>
+      <div class="row"><button type="button" class="btn ghost" data-act="modal-close">Abbrechen</button><button type="submit" class="btn primary">${icon('check')}Speichern</button></div></div>
+    </form>`);
+  bd._deckId = deckId;
+  bd.querySelectorAll('[data-color]').forEach(b => b.onclick = () => { color = b.dataset.color; bd.querySelectorAll('[data-color]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
+  bd.querySelector('#deck-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = bd.querySelector('#d-name').value.trim() || 'Lektion';
+    if (d) { d.name = str(name, 80); d.color = color; d.sample = d.sample && /beispiel/i.test(name); touchDeck(d.id); }
+    else newDeck(str(name, 80), color);
+    closeModal(bd, true); toast('Gespeichert', 'ok'); refresh();
+  });
+}
+async function deleteDeck(id) {
+  const d = S.decks[id]; if (!d) return;
+  const ok = await confirmBox({ title: 'Lektion löschen?', text: `„${d.name}“ mit ${plural(d.words.length, 'Wort', 'Wörtern')} wird gelöscht. Du kannst das direkt danach noch rückgängig machen.`, ok: 'Löschen', danger: true });
+  if (!ok) return;
+  const idx = S.meta.order.indexOf(id);
+  delete S.decks[id]; S.meta.order = S.meta.order.filter(x => x !== id);
+  Cloud.markRemoved('deck-' + id); touchMeta(); saveLocalSoon();
+  if (wf.deck === id) wf.deck = 'all';
+  refresh();
+  toast(`„${d.name}“ gelöscht`, 'info', { label: 'Rückgängig', run: () => { S.decks[id] = d; S.meta.order.splice(Math.max(0, idx), 0, id); delete S.tombs['deck-' + id]; touchDeck(id); touchMeta(); refresh(); toast('Wiederhergestellt', 'ok'); } });
 }
