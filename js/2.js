@@ -106,6 +106,8 @@ function applySkin() {
   if (sk.id === 'azulejo') delete document.documentElement.dataset.skin; else document.documentElement.dataset.skin = sk.id;
   loadFont(sk.font);
   const tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.content = sk.sw[0];
+  // Hell/Dunkel selbst wählen – nur außerhalb von claude.ai (dort bestimmt die App das Farbschema)
+  if (!hasClaude()) { const th = S.meta.settings.theme; if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; else delete document.documentElement.dataset.theme; }
 }
 
 /* ================= Codes ================= */
@@ -157,6 +159,7 @@ function updateBuddy() {
   if (!buddyEl) return;
   const show = current === 'lernen' && !!sess;
   buddyEl.hidden = !show;
+  document.body.classList.toggle('has-bn', show);
   if (!show) { const t = buddyEl.querySelector('.bn-tip'); if (t) t.hidden = true; }
 }
 function buddyTap() {
