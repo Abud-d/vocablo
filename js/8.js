@@ -1,187 +1,70 @@
 'use strict';
-/* ================= Events ================= */
-const ACT = {
-  goto: t => go(t.dataset.to),
-  'goto-file': () => { imp.tab = 'datei'; imp.rows = null; go('import'); },
-  'load-sample': loadSample,
-  'add-word': () => openWordForm(null),
-  'edit-word': t => openWordForm(t.dataset.id),
-  'new-deck': () => openDeckForm(null),
-  'deck-menu': t => openDeckForm(t.dataset.id),
-  'deck-share': t => { const id = t.dataset.id; if (modals.length) closeModal(modals[modals.length - 1], true); openShare(id); },
-  'set-skin': t => { S.meta.settings.skin = t.dataset.skin; touchMeta(); applySkin(); render(); },
-  'bonus-use': () => { if (!bonus) return; S.meta.settings.skin = bonus.id; touchMeta(); applySkin(); if (modals.length) closeModal(modals[modals.length - 1], true); render(); },
-  bn: () => buddyTap(),
-  install: async () => { if (!installEvt) return; try { installEvt.prompt(); await installEvt.userChoice; } catch { } installEvt = null; render(); },
-  'deck-delete': () => { const bd = modals[modals.length - 1]; const id = bd && bd._deckId; closeModal(bd, true); if (id) deleteDeck(id); },
-  'deck-reset': async () => { const bd = modals[modals.length - 1]; const id = bd && bd._deckId; const d = S.decks[id]; if (!d) return; closeModal(bd, true); if (await confirmBox({ title: 'Fortschritt zurücksetzen?', text: `Alle Wörter in „${d.name}“ gelten danach wieder als neu.`, ok: 'Zurücksetzen', danger: true })) { resetProgress(d.words.map(w => w.id)); toast('Zurückgesetzt'); refresh(); } },
-  'modal-close': () => closeModal(modals[modals.length - 1]),
-  'form-delete': () => { const bd = modals[modals.length - 1]; const id = bd && bd._wordId; closeModal(bd, true); if (id) { deleteWords([id]); if (sess && current === 'lernen') renderSession(); } },
-  'form-reset': () => { const bd = modals[modals.length - 1]; const id = bd && bd._wordId; if (id) { resetProgress([id]); toast('Lernstand zurückgesetzt – das Wort gilt wieder als neu.'); } },
-  'ai-fill': () => aiFill(modals[modals.length - 1]),
-  'ins-form': (t, e) => { const bd = modals[modals.length - 1]; const a = bd && bd.contains(document.activeElement) && document.activeElement.matches('input') ? document.activeElement : bd && bd.querySelector('#f-es'); insertChar(a, t.dataset.ch, e.shiftKey); },
-  say: t => Speech.say(t.dataset.text),
-  'say-slow': t => Speech.say(t.dataset.text, true),
-  quickstart: () => { learnCfg.decks = null; learnCfg.kind = 'normal'; const q = buildQueue({ dir: S.meta.settings.direction, deckIds: selDecks(), kind: 'normal', mode: S.meta.settings.mode }); startSession({ deckIds: selDecks(), kind: q.length ? 'normal' : 'ahead', mode: S.meta.settings.mode === 'match' ? 'write' : S.meta.settings.mode }); },
-  'learn-deck': t => { learnCfg.decks = [t.dataset.id]; learnCfg.kind = 'normal'; go('lernen'); },
-  'crash-deck': t => { learnCfg.decks = [t.dataset.id]; learnCfg.kind = 'crash'; startSession({ deckIds: [t.dataset.id], kind: 'crash', mode: S.meta.settings.mode === 'match' ? 'write' : S.meta.settings.mode }); },
-  'learn-problem': () => { learnCfg.decks = null; learnCfg.kind = 'problem'; startSession({ deckIds: selDecks(), kind: 'problem', mode: S.meta.settings.mode === 'match' ? 'write' : S.meta.settings.mode }); },
-  'set-mode': t => { if (t.getAttribute('aria-disabled') === 'true') return; S.meta.settings.mode = t.dataset.mode; touchMeta(); render(); },
-  'set-dir': t => { S.meta.settings.direction = t.dataset.dir; touchMeta(); render(); },
-  'set-kind': t => { learnCfg.kind = t.dataset.kind; render(); },
-  'toggle-deck': t => { const sel = new Set(selDecks()); const all = decks().map(d => d.id); if (sel.has(t.dataset.id)) sel.delete(t.dataset.id); else sel.add(t.dataset.id); learnCfg.decks = sel.size ? [...sel] : all; if (!sel.size) toast('Mindestens eine Lektion bleibt ausgewählt – jetzt sind wieder alle aktiv.'); render(); },
-  start: t => startSession({ deckIds: selDecks(), kind: t.dataset.kind || learnCfg.kind, mode: S.meta.settings.mode === 'listen' && !Speech.available() ? 'write' : S.meta.settings.mode }),
-  'end-sess': async () => { if (sess && (sess.phase === 'end' || sess.phase === 'done-match' || await confirmBox({ title: 'Runde beenden?', text: 'Was du schon beantwortet hast, ist gespeichert.', ok: 'Beenden' }))) { if (sess && sess.phase === 'feedback') commit(); sess = null; clearInterval(matchTimer); saveLocal(); Cloud.flushNow(); render(); } },
-  'close-sess': () => { sess = null; go('start'); },
-  'again-round': () => { const cfg = sess && sess.cfg; sess = null; if (cfg && cfg.mode === 'match') startMatch(cfg.deckIds); else { const kind = cfg && cfg.kind === 'list' ? 'normal' : (cfg && cfg.kind) || 'normal'; const q = buildQueue({ dir: S.meta.settings.direction, deckIds: (cfg && cfg.deckIds) || selDecks(), kind, mode: cfg && cfg.mode }); startSession({ ...(cfg || {}), wordIds: undefined, kind: q.length ? kind : 'ahead' }); } },
-  'redo-mistakes': () => { const ids = [...sess.mistakes]; const mode = sess.mode; sess = null; startSession({ wordIds: ids, kind: 'list', mode }); },
-  presented: () => { const it = cur(); if (it) { it.presented = true; sess.phase = 'question'; renderSession(); } },
-  next: () => next(),
-  'dont-know': () => { const it = cur(); if (it) answer({ kind: 'dontknow', correct: false, given: '' }); },
-  override: () => { if (sess && sess.pending) { sess.pending = { ...sess.pending, correct: true, overridden: true }; sess.answeredAt = 0; renderSession(); } },
-  mnemonic: async t => {
-    const it = cur(); if (!it || !AI.fn) return; const [w] = findWord(it.wid); if (!w) return;
-    t.disabled = true; const slot = $('#mn-slot'); if (slot) slot.innerHTML = `<div class="mn muted">Claude denkt sich etwas aus …</div>`;
-    try {
-      const r = await AI.fn(`Gib eine kurze, einprägsame Eselsbrücke auf Deutsch (höchstens 2 Sätze) für die spanische Vokabel „${w.es}“ = „${w.de}“. Nur die Eselsbrücke, ohne Einleitung.`, { modelTier: 'quick' });
-      it.mnemonic = str(r.text, 500);
-      if (!w.note) { w.note = it.mnemonic; touchDeck(findWord(w.id)[1].id); }
-      if (sess && cur() === it) renderSession();
-    } catch (e) { const m = aiError(e); if (slot && slot.isConnected) slot.innerHTML = m ? `<div class="mn">${esc(m)}</div>` : ''; t.disabled = false; }
-  },
-  mc: t => { const it = cur(); if (!it || !it.opts || sess.phase !== 'question') return; const [w] = findWord(it.wid); const L = langOf(it.dir); const given = it.opts[+t.dataset.i]; const ok = normAns(given) === normAns(w[L.af]); answer({ kind: ok ? 'correct' : 'mc', correct: ok, given }); },
-  flip: () => { if (sess && sess.mode === 'flash' && sess.phase === 'question') { sess.phase = 'feedback'; sess.pending = null; sess.answeredAt = performance.now(); renderSession(); const it = cur(); const [w] = findWord(it.wid); if (w && S.meta.settings.autoSpeak && Speech.available()) Speech.say(w.es); } },
-  grade: t => { if (!sess || sess.phase !== 'feedback') return; const g = t.dataset.g; sess.pending = { kind: g === 'again' ? 'wrong' : 'correct', correct: g !== 'again', grade: g }; commit(); if (!sess.queue.length) finish(); else renderSession(); },
-  ins: (t, e) => insertChar($('#answer'), t.dataset.ch, e.shiftKey),
-  match: t => matchClick(t.dataset.side, t.dataset.id, t),
-  'sel-all': () => { filteredWords().slice(0, 600).forEach(([w]) => selected.add(w.id)); renderWordList(); },
-  'sel-none': () => { selected.clear(); renderWordList(); },
-  'bulk-delete': async () => { const ids = [...selected]; if (await confirmBox({ title: `${plural(ids.length, 'Vokabel', 'Vokabeln')} löschen?`, text: 'Du kannst das direkt danach noch rückgängig machen.', ok: 'Löschen', danger: true })) deleteWords(ids); },
-  'bulk-reset': async () => { const ids = [...selected]; if (await confirmBox({ title: 'Lernstand zurücksetzen?', text: `${plural(ids.length, 'Vokabel gilt', 'Vokabeln gelten')} danach wieder als neu.`, ok: 'Zurücksetzen' })) { resetProgress(ids); selected.clear(); refresh(); toast('Zurückgesetzt'); } },
-  'imp-tab': (t, e) => { e.preventDefault(); imp.tab = t.dataset.tab; imp.error = ''; if (current !== 'import') go('import'); else render(); },
-  'ph-remove': t => { const p = imp.photos.splice(+t.dataset.i, 1)[0]; if (p) URL.revokeObjectURL(p.url); render(); },
-  'imp-run': () => AI.fn ? runExtract() : runOcr(),
-  'imp-stop': () => { if (imp.ctl) imp.ctl.abort(); },
-  'text-parse': () => { const ta = $('#imp-text'); imp.text = ta ? ta.value : ''; const rows = parseList(imp.text); if (!rows.length) { imp.error = 'Keine Paare erkannt. Schreib eine Vokabel pro Zeile, z. B. „el perro - der Hund“.' + (AI.fn ? ' Oder lass Claude den Text aufbereiten.' : ''); render(); return; } imp.error = ''; setReview(rows, ''); render(); },
-  'text-ai': () => runTextAI(),
-  'rv-swap': () => { imp.rows.forEach(r => { [r.es, r.de] = [r.de, r.es]; const d = dupOf(r.es); r.dup = d ? d[1].name : ''; }); render(); },
-  'rv-all': () => { imp.rows.forEach(r => r.include = true); render(); },
-  'rv-none': () => { imp.rows.forEach(r => r.include = false); render(); },
-  'rv-cancel': async () => { if (await confirmBox({ title: 'Liste verwerfen?', text: 'Die erkannten Vokabeln werden nicht gespeichert.', ok: 'Verwerfen', danger: true })) { imp.rows = null; render(); } },
-  'rv-save': () => saveReview(),
-  'set-accents': t => { S.meta.settings.accents = t.dataset.v; touchMeta(); render(); },
-  'export-json': exportJSON,
-  'export-csv': exportCSV,
-  'reset-progress-all': async () => { if (await confirmBox({ title: 'Lernstand zurücksetzen?', text: 'Alle Wörter bleiben erhalten, gelten aber wieder als neu. Statistiken bleiben.', ok: 'Zurücksetzen', danger: true })) { resetProgress(allWords().map(([w]) => w.id)); toast('Lernstand zurückgesetzt'); render(); } },
-  'reset-all': async () => {
-    if (!await confirmBox({ title: 'Wirklich alles löschen?', text: 'Alle Lektionen, Wörter und Statistiken werden gelöscht – auch in der Cloud. Das lässt sich nicht rückgängig machen. Speichere vorher ein Backup, wenn du unsicher bist.', ok: 'Alles löschen', danger: true })) return;
-    for (const id of Object.keys(S.decks)) Cloud.markRemoved('deck-' + id);
-    const keepTombs = S.tombs; const dev = S.device;
-    S = freshState(); S.device = dev; S.tombs = keepTombs; touchMeta(); saveLocal(); sess = null; toast('Alles gelöscht'); go('start');
-  }
-};
-function insertChar(inp, ch, upper) {
-  if (!inp || inp.disabled || inp.readOnly) return;
-  const c = upper ? ch.toUpperCase() : ch;
-  const s = inp.selectionStart ?? inp.value.length, e = inp.selectionEnd ?? inp.value.length;
-  inp.value = inp.value.slice(0, s) + c + inp.value.slice(e);
-  inp.focus(); try { inp.setSelectionRange(s + c.length, s + c.length); } catch { }
-  inp.dispatchEvent(new Event('input', { bubbles: true }));
+/* ================= Options view ================= */
+function renderOptions() {
+  const st = S.meta.settings;
+  const n = allWords().length;
+  $('#view').innerHTML = `
+  <div><h1>Optionen</h1><p class="muted" style="margin-top:6px">Design, Lernziele, Abfrage und deine Daten.</p></div>
+  <section class="panel"><h2>${icon('palette')} Design</h2><p class="muted">Such dir einen Look aus – hell oder dunkel folgt deinem Gerät.</p>
+    <div class="skins" role="group" aria-label="Design">${skinList().map(sk => `<button class="skin" data-act="set-skin" data-skin="${esc(sk.id)}" aria-pressed="${(document.documentElement.dataset.skin || 'azulejo') === sk.id}">
+      <span class="pv" style="background:linear-gradient(135deg,${sk.sw.map(esc).join(',')})">${sk.sw.map(c => `<i style="background:${esc(c)}"></i>`).join('')}</span><b>${esc(sk.name)}</b><span>${esc(sk.desc)}</span></button>`).join('')}</div>
+    ${hasClaude() ? '' : `<div class="field" style="margin-top:16px"><span class="label">Hell oder dunkel</span><div class="seg" role="group" aria-label="Farbschema">${[['auto', 'Wie Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([k, t]) => `<button data-act="set-theme" data-v="${k}" aria-pressed="${st.theme === k}">${t}</button>`).join('')}</div><p class="muted small">Neón Madrid ist immer dunkel, Cuaderno immer hell.</p></div>`}</section>
+  <div class="optgrid">
+    ${accountPanelHTML()}
+    <section class="panel"><h2>Lernziele</h2><p class="muted">Kleine tägliche Runden bringen am meisten.</p>
+      <div class="formgrid">
+        <div class="field"><label for="o-goal">Tagesziel: <b class="num" id="o-goal-v">${st.dailyGoal}</b> Karten</label><input type="range" id="o-goal" data-setting="dailyGoal" min="10" max="150" step="5" value="${st.dailyGoal}"></div>
+        <div class="field"><label for="o-new">Neue Wörter pro Tag: <b class="num" id="o-new-v">${st.newPerDay}</b></label><input type="range" id="o-new" data-setting="newPerDay" min="0" max="60" step="1" value="${st.newPerDay}"></div>
+        <div class="field"><label for="o-size">Karten pro Runde: <b class="num" id="o-size-v">${st.sessionSize}</b></label><input type="range" id="o-size" data-setting="sessionSize" min="5" max="60" step="5" value="${st.sessionSize}"></div>
+      </div></section>
+    <section class="panel"><h2>Abfrage</h2><p class="muted">Wie streng Vocablo deine Antworten prüft.</p>
+      <div class="formgrid">
+        <div class="field"><span class="label">Akzente & Tippfehler</span><div class="seg" role="group" aria-label="Strenge">
+          <button data-act="set-accents" data-v="locker" aria-pressed="${st.accents === 'locker'}">Locker</button><button data-act="set-accents" data-v="streng" aria-pressed="${st.accents === 'streng'}">Streng</button></div>
+          <p class="muted small">${st.accents === 'locker' ? 'Fehlender Akzent, fehlender Artikel oder ein kleiner Tippfehler zählen als richtig – mit Hinweis.' : 'Nur exakte Antworten zählen. Gut kurz vor einer Klassenarbeit.'}</p></div>
+        <label class="check"><input type="checkbox" id="o-auto" data-setting="autoSpeak" ${st.autoSpeak ? 'checked' : ''}>Spanisches Wort nach jeder Antwort vorlesen</label>
+        <div class="field"><label for="o-rate">Sprechtempo: <b class="num" id="o-rate-v">${Math.round(st.rate * 100)}%</b></label><input type="range" id="o-rate" data-setting="rate" min="0.7" max="1.3" step="0.05" value="${st.rate}"></div>
+        <div class="row">${Speech.available() ? `<button class="btn ghost sm" data-act="say" data-text="¿Dónde está la estación de tren?">${icon('speaker')}Stimme testen</button>` : `<span class="muted small">Vorlesen ist in diesem Browser nicht verfügbar.</span>`}</div>
+      </div></section>
+    <section class="panel"><h2>Deine Daten</h2>
+      <p class="muted">${Cloud.status === 'local' ? 'Gespeichert in diesem Browser. Exportiere ab und zu ein Backup, damit nichts verloren geht.' : 'In deinem Konto gespeichert und zwischen deinen Geräten synchronisiert. Ein Backup schadet trotzdem nie.'}</p>
+      <div class="formgrid"><div class="row"><button class="btn blue" data-act="export-json" ${n ? '' : 'disabled'}>${icon('download')}Backup speichern (.json)</button><button class="btn ghost" data-act="export-csv" ${n ? '' : 'disabled'}>${icon('download')}Als Tabelle (.csv)</button></div>
+      <div class="row"><button class="btn ghost" data-act="goto-file">${icon('upload')}Backup laden</button>${decks().some(d => d.sample) ? '' : `<button class="btn ghost" data-act="load-sample">${icon('spark')}Beispiel-Lektion laden</button>`}</div></div></section>
+    ${!hasClaude() && !isStandalone() ? `<section class="panel"><h2>${icon('phone')} Als App installieren</h2><p class="muted">Leg Vocablo auf deinen Startbildschirm – dann startet es wie eine App und funktioniert auch offline.</p>
+      ${installEvt ? `<button class="btn blue" data-act="install">${icon('download')}Jetzt installieren</button>`
+        : isIOS() ? `<p>Tippe in Safari unten auf <b>Teilen</b> (Quadrat mit Pfeil) und dann auf <b>„Zum Home-Bildschirm“</b>.</p>`
+        : `<p>Öffne das Browser-Menü (⋮ oben rechts) und wähle <b>„App installieren“</b> oder <b>„Zum Startbildschirm hinzufügen“</b>.</p>`}</section>` : ''}
+    <section class="panel"><h2>${icon('key')} Code einlösen</h2><p class="muted">Hast du einen Code bekommen? Gib ihn hier ein.</p>
+      <form id="code-form" class="codebox" autocomplete="off"><input class="input" id="o-code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Code eingeben" aria-label="Code"><button class="btn blue" id="code-btn" type="submit">Einlösen</button></form>
+      <p class="small muted" id="code-msg" role="status" style="margin-top:8px"></p></section>
+    <section class="panel"><h2>Neu anfangen</h2><p class="muted">Löscht alle Lektionen, Wörter und Statistiken – auf allen Geräten.</p>
+      <div class="row"><button class="btn ghost" data-act="reset-progress-all" ${n ? '' : 'disabled'}>${icon('refresh')}Nur Lernstand zurücksetzen</button><button class="btn danger" data-act="reset-all">${icon('trash')}Alles löschen</button></div></section>
+  </div>
+  <p class="muted small">Vocablo · ${plural(n, 'Vokabel', 'Vokabeln')} · ${SYNC_LABEL[Cloud.status]}</p>`;
 }
-['mousedown', 'pointerdown'].forEach(ev => document.addEventListener(ev, e => { if (e.target.closest && e.target.closest('[data-act="ins"],[data-act="ins-form"]')) e.preventDefault(); }));
-document.addEventListener('click', e => {
-  const t = e.target.closest('[data-act]');
-  if (!t || t.getAttribute('aria-disabled') === 'true' && t.dataset.act !== 'set-mode') return;
-  const fn = ACT[t.dataset.act]; if (!fn) return;
-  if (t.tagName === 'A') e.preventDefault();
-  try { const r = fn(t, e); if (r && r.catch) r.catch(err => { console.error(err); toast('Das hat nicht geklappt. Bitte nochmal versuchen.', 'warn'); }); }
-  catch (err) { console.error(err); toast('Das hat nicht geklappt. Bitte nochmal versuchen.', 'warn'); }
-});
-document.addEventListener('submit', e => {
-  if (e.target.id === 'answer-form') { e.preventDefault(); if (sess && sess.phase === 'feedback') next(); else submitWrite(); }
-  else if (e.target.id === 'code-form') { e.preventDefault(); redeemFromForm(); }
-});
-let searchTimer = null;
-document.addEventListener('input', e => {
-  const t = e.target;
-  if (t.id === 'w-q') { clearTimeout(searchTimer); searchTimer = setTimeout(() => { wf.q = t.value; renderWordList(); }, 120); }
-  else if (t.dataset && t.dataset.rf) { const r = imp.rows && imp.rows[+t.dataset.i]; if (r) { r[t.dataset.rf] = t.value; if (t.dataset.rf === 'example') r.note = ''; } }
-  else if (t.dataset && t.dataset.setting && t.type === 'range') {
-    const k = t.dataset.setting; S.meta.settings[k] = +t.value;
-    const lab = $('#' + t.id + '-v'); if (lab) lab.textContent = k === 'rate' ? Math.round(+t.value * 100) + '%' : t.value;
-    clearTimeout(t._tm); t._tm = setTimeout(touchMeta, 300);
-  }
-});
-document.addEventListener('change', e => {
-  const t = e.target;
-  if (t.id === 'w-deck') { wf.deck = t.value; selected.clear(); renderWordList(); }
-  else if (t.id === 'w-level') { wf.level = t.value; renderWordList(); }
-  else if (t.id === 'w-sort') { wf.sort = t.value; renderWordList(); }
-  else if (t.dataset && t.dataset.sel) { if (t.checked) selected.add(t.dataset.sel); else selected.delete(t.dataset.sel); renderBulk(); }
-  else if (t.id === 'bulk-move' && t.value) {
-    const to = S.decks[t.value]; if (!to) return; let n = 0;
-    for (const id of selected) { const [w, d] = findWord(id); if (!w || d.id === to.id) continue; d.words.splice(d.words.indexOf(w), 1); touchDeck(d.id); to.words.push(w); n++; }
-    touchDeck(to.id); selected.clear(); toast(`${plural(n, 'Vokabel', 'Vokabeln')} nach „${to.name}“ verschoben`, 'ok'); renderWordList();
-  }
-  else if (t.dataset && t.dataset.rv) { const r = imp.rows[+t.dataset.rv]; r.include = t.checked; t.closest('tr').classList.toggle('off', !t.checked); const n = imp.rows.filter(x => x.include).length; const b = $('#rv-save'); if (b) { b.disabled = !n; b.innerHTML = `${icon('check')}${plural(n, 'Vokabel', 'Vokabeln')} übernehmen`; } }
-  else if (t.dataset && t.dataset.rf === 'type') { const r = imp.rows[+t.dataset.i]; if (r) r.type = t.value; }
-  else if (t.id === 'rv-target') { imp.target = t.value; const w = $('#rv-name-wrap'); if (w) w.hidden = t.value !== '__new'; }
-  else if (t.id === 'ph-file' || t.id === 'ph-cam') { if (t.files && t.files.length) addPhotos(t.files); t.value = ''; }
-  else if (t.id === 'imp-file') { if (t.files && t.files[0]) importFile(t.files[0]); t.value = ''; }
-  else if (t.id === 'o-auto') { S.meta.settings.autoSpeak = t.checked; touchMeta(); }
-  else if (t.id === 'imp-text') imp.text = t.value;
-});
-document.addEventListener('dragover', e => { const d = $('#drop'); if (d && current === 'import' && photoReady()) { e.preventDefault(); d.classList.add('over'); } });
-document.addEventListener('dragleave', e => { const d = $('#drop'); if (d && (!e.relatedTarget || !d.contains(e.relatedTarget))) d.classList.remove('over'); });
-document.addEventListener('drop', e => { const d = $('#drop'); if (d && current === 'import' && photoReady()) { e.preventDefault(); d.classList.remove('over'); if (e.dataTransfer && e.dataTransfer.files.length) addPhotos(e.dataTransfer.files); } });
-document.addEventListener('paste', e => {
-  if (current !== 'import' || imp.tab !== 'foto' || !photoReady() || imp.rows || imp.busy) return;
-  const files = [...((e.clipboardData && e.clipboardData.files) || [])].filter(f => /^image\//.test(f.type));
-  if (files.length) { e.preventDefault(); addPhotos(files); }
-});
-document.addEventListener('keydown', e => {
-  if (modals.length) { if (e.key === 'Escape') { e.preventDefault(); closeModal(modals[modals.length - 1]); } return; }
-  if (!sess || current !== 'lernen') return;
-  const inField = e.target.matches && e.target.matches('input, textarea, select');
-  const onButton = e.target.closest && e.target.closest('button, a, [role=button]');
-  if (sess.mode === 'flash') {
-    if ((e.key === ' ' || e.key === 'Enter') && sess.phase === 'question' && !inField) { e.preventDefault(); ACT.flip(); return; }
-    if (sess.phase === 'feedback' && ['1', '2', '3', '4'].includes(e.key)) { e.preventDefault(); const g = ['again', 'hard', 'good', 'easy'][+e.key - 1]; ACT.grade({ dataset: { g } }); return; }
-  }
-  if (sess.mode === 'mc' && sess.phase === 'question' && ['1', '2', '3', '4'].includes(e.key) && !inField) { const b = $(`.mc button[data-i="${+e.key - 1}"]`); if (b) { e.preventDefault(); b.click(); } return; }
-  if (e.key === 'Enter' && !inField && !onButton) {
-    if (sess.phase === 'feedback' && sess.mode !== 'flash') { e.preventDefault(); next(); }
-    else if (sess.phase === 'present') { e.preventDefault(); ACT.presented(); }
-  }
-});
-window.addEventListener('hashchange', () => { if ((location.hash || '').startsWith('#teilen=')) handleShareHash(); else route(); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { saveLocal(); Cloud.flushNow(); } });
-window.addEventListener('pagehide', saveLocal);
-// Zweiter Tab: Stände pro Lektion zusammenführen (neuerer gewinnt), statt alles zu überschreiben
-window.addEventListener('storage', e => {
-  if (e.key !== LS_KEY || !e.newValue) return;
-  let inc; try { inc = migrate(JSON.parse(e.newValue)); } catch { return; }
-  let changed = false;
-  for (const [key, t] of Object.entries(inc.tombs || {})) if (!S.tombs[key] || S.tombs[key] < t) { S.tombs[key] = t; const id = key.slice(5); if (S.decks[id] && num(S.decks[id].updated) <= t) { delete S.decks[id]; changed = true; } }
-  for (const d of Object.values(inc.decks)) {
-    const loc = S.decks[d.id], tomb = S.tombs['deck-' + d.id];
-    if (tomb && tomb >= d.updated) continue;
-    if (!loc || d.updated > loc.updated) { S.decks[d.id] = d; changed = true; }
-  }
-  if (num(inc.meta.updated) > num(S.meta.updated)) { S.meta.settings = inc.meta.settings; S.meta.updated = inc.meta.updated; S.meta.order = inc.meta.order; changed = true; }
-  S.meta.stats = mergeStats(S.meta.stats, inc.meta.stats);
-  for (const id of Object.keys(S.decks)) if (!S.meta.order.includes(id)) S.meta.order.push(id);
-  S.meta.order = S.meta.order.filter(id => S.decks[id]);
-  if (changed) { applySkin(); refresh(); }
-});
-window.addEventListener('error', e => { console.error(e.error || e.message); });
-window.addEventListener('unhandledrejection', e => { console.error(e.reason); });
-
-/* ================= Boot ================= */
-applySkin();
-renderSync();
-if ((location.hash || '').startsWith('#teilen=')) handleShareHash(); else route();
-initCaps();
-restoreBonus();
-// Testhaken für automatische Prüfungen (keine Wirkung im normalen Betrieb)
-window.__vocablo = { checkAnswer, parseList, parseCSV, applySrs, buildQueue, ocrRows, packDeck, unpackDeck, state: () => S };
+function exportJSON() {
+  const data = { app: 'Vocablo', version: 1, exported: new Date().toISOString(), meta: S.meta, decks: S.decks };
+  saveFile(`vocablo-backup-${todayKey()}.json`, JSON.stringify(data, null, 1), 'application/json');
+  S.meta.lastBackup = Date.now(); saveLocalSoon();
+  if (current === 'start') setTimeout(() => refresh(['start']), 300);
+}
+// Speicher-Schutz: Browser bitten, die Daten nicht automatisch zu löschen (wichtig bei Safari/iPhone)
+let persistAsked = false;
+function requestPersist() {
+  if (persistAsked || hasClaude()) return; persistAsked = true;
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => { }); } catch { }
+}
+function backupReminderHTML() {
+  if (Cloud.status !== 'local' || allWords().length < 15) return '';
+  if (Date.now() - num(S.meta.lastBackup) < 14 * DAY) return '';
+  if (num(lsGet('vocablo.snooze')) > Date.now()) return '';
+  const acct = Account.available();
+  return `<div class="resume" role="note">${icon(acct ? 'user' : 'download')}<div style="flex:1;min-width:200px"><b>${acct ? 'Sichere deinen Fortschritt' : 'Sicherheitskopie empfohlen'}</b><div class="small">Deine ${allWords().length} Vokabeln liegen nur in diesem Browser. ${acct ? 'Mit einem kostenlosen Konto sind sie sicher und auf all deinen Geräten gleich.' : S.meta.lastBackup ? 'Dein letztes Backup ist über zwei Wochen alt.' : 'Speichere einmal ein Backup – falls der Browser seine Daten löscht oder du das Handy wechselst.'}</div></div>
+    ${acct ? `<button class="btn primary sm" data-act="account">Konto anlegen</button>` : ''}<button class="btn ${acct ? 'ghost' : 'blue'} sm" data-act="export-json">Backup speichern</button><button class="btn ghost sm" data-act="backup-snooze">Später</button></div>`;
+}
+function exportCSV() {
+  const q = s => `"${String(s || '').replace(/"/g, '""')}"`;
+  const lines = ['Spanisch;Deutsch;Wortart;Beispiel;Notiz;Lektion;Stand'];
+  for (const [w, d] of allWords()) lines.push([w.es, w.de, w.type, w.example, w.note, d.name, { new: 'neu', learning: 'lernend', known: 'sitzt' }[wordLevel(w)]].map(q).join(';'));
+  saveFile(`vocablo-${todayKey()}.csv`, String.fromCharCode(0xFEFF) + lines.join('\r\n'), 'text/csv');
+}
