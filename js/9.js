@@ -69,7 +69,7 @@ const ACT = {
   'ph-remove': t => { const p = imp.photos.splice(+t.dataset.i, 1)[0]; if (p) URL.revokeObjectURL(p.url); render(); },
   'imp-run': () => AI.fn ? runExtract() : runOcr(),
   'imp-stop': () => { if (imp.ctl) imp.ctl.abort(); },
-  'text-parse': () => { const ta = $('#imp-text'); imp.text = ta ? ta.value : ''; const rows = parseList(imp.text); if (!rows.length) { imp.error = 'Keine Paare erkannt. Schreib eine Vokabel pro Zeile, z. B. „el perro - der Hund“.' + (AI.fn ? ' Oder lass Claude den Text aufbereiten.' : ''); render(); return; } imp.error = ''; setReview(rows, ''); render(); },
+  'text-parse': () => { const ta = $('#imp-text'); imp.text = ta ? ta.value : ''; const { rows, lesson } = parseTextFull(imp.text); if (!rows.length) { imp.error = 'Keine Paare erkannt. Schreib eine Vokabel pro Zeile, z. B. „el perro - der Hund“.' + (AI.fn ? ' Oder lass Claude den Text aufbereiten.' : ''); render(); return; } imp.error = ''; setReview(rows, lesson); render(); },
   'text-ai': () => runTextAI(),
   'rv-swap': () => { imp.rows.forEach(r => { [r.es, r.de] = [r.de, r.es]; }); markDups(imp.rows, false); render(); },
   'rv-all': () => { imp.rows.forEach(r => r.include = true); render(); },
@@ -137,6 +137,7 @@ document.addEventListener('change', e => {
   else if (t.dataset && t.dataset.rf === 'type') { const r = imp.rows[+t.dataset.i]; if (r) r.type = t.value; }
   else if (t.id === 'rv-target') { imp.target = t.value; const w = $('#rv-name-wrap'); if (w) w.hidden = t.value !== '__new'; }
   else if (t.id === 'ph-file' || t.id === 'ph-cam') { if (t.files && t.files.length) addPhotos(t.files); t.value = ''; }
+  else if (t.id === 'app-shots') { if (t.files && t.files.length) { imp.tab = 'foto'; addPhotos(t.files); } t.value = ''; }
   else if (t.id === 'imp-file') { if (t.files && t.files[0]) importFile(t.files[0]); t.value = ''; }
   else if (t.id === 'o-auto') { S.meta.settings.autoSpeak = t.checked; touchMeta(); }
   else if (t.id === 'imp-text') imp.text = t.value;
@@ -196,4 +197,4 @@ if ((location.hash || '').startsWith('#teilen=')) handleShareHash(); else route(
 initCaps();
 restoreBonus();
 // Testhaken für automatische Prüfungen (keine Wirkung im normalen Betrieb)
-window.__vocablo = { checkAnswer, parseList, parseCSV, applySrs, buildQueue, ocrRows, packDeck, unpackDeck, migrate, state: () => S };
+window.__vocablo = { checkAnswer, parseList, parseCSV, parseTextFull, readXlsx, readText, importFile, pairStacked, imp, applySrs, buildQueue, ocrRows, packDeck, unpackDeck, migrate, state: () => S };
